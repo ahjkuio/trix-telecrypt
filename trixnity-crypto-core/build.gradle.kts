@@ -25,6 +25,10 @@ val opensslNativeTargetList = listOf(
         createTarget = { linuxX64() },
     ),
     OpensslNativeTarget(
+        target = KonanTarget.LINUX_ARM64,
+        createTarget = { linuxArm64() },
+    ),
+    OpensslNativeTarget(
         target = KonanTarget.MINGW_X64,
         createTarget = { mingwX64() },
     ),
@@ -82,6 +86,9 @@ kotlin {
             dependsOn(opensslMain)
         }
         val linuxX64Main by getting {
+            dependsOn(linuxMain)
+        }
+        val linuxArm64Main by getting {
             dependsOn(linuxMain)
         }
         val mingwMain by creating {
