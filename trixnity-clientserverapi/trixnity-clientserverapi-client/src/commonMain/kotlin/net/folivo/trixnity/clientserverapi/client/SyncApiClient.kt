@@ -306,18 +306,18 @@ class SyncApiClientImpl(
         }
         log.info { "received sync response after about $measuredSyncDuration with token $batchToken" }
 
-        var result = CompletableDeferred<T>()
+        val result = runOnce(response)
+
         withTransaction {
             val measuredProcessDuration = measureTime {
                 processSyncResponse(response)
             }
             log.info { "processed sync response in about $measuredProcessDuration with token $batchToken" }
 
-            result.complete(runOnce(response))
             setBatchToken(response.nextBatch)
         }
         _currentSyncState.value = RUNNING
-        return result.await()
+        return result
     }
 
     private suspend fun processSyncResponse(response: Sync.Response) {
