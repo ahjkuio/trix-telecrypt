@@ -128,10 +128,10 @@ build:linux:
     - *if-merge-request
   script:
     - ./gradlew
-      compileKotlin{Jvm,Js,LinuxX64,MingwX64}
+      compileKotlin{Jvm,Js,LinuxX64,LinuxArm64,MingwX64}
       compileReleaseKotlinAndroid
-      compileTestKotlin{Jvm,Js,LinuxX64,MingwX64}
-      linkDebugTest{LinuxX64,MingwX64}
+      compileTestKotlin{Jvm,Js,LinuxX64,LinuxArm64,MingwX64}
+      linkDebugTest{LinuxX64,LinuxArm64,MingwX64}
       compileReleaseUnitTestKotlinAndroid
       --stacktrace
 
@@ -165,7 +165,7 @@ test:linux:
     - *if-merge-request
   script:
     - ./gradlew
-      {jvm,js,linuxX64,mingwX64,testReleaseUnit}Test -x :trixnity-client:integration-tests:jvmTest
+      {jvm,js,linuxX64,LinuxArm64,mingwX64,testReleaseUnit}Test -x :trixnity-client:integration-tests:jvmTest
       --stacktrace
 
 test:integration-test:
@@ -265,7 +265,7 @@ publish-snapshot:linux:
       - website/static/api/
   script:
     - ./gradlew
-      publish{KotlinMultiplatform,Jvm,Js,LinuxX64,MingwX64,AndroidRelease,TrixnityPlatform}PublicationToSnapshotRepository
+      publish{KotlinMultiplatform,Jvm,Js,LinuxX64,LinuxArm64,MingwX64,AndroidRelease,TrixnityPlatform}PublicationToSnapshotRepository
       dokkaHtmlToWebsite
       --stacktrace
 

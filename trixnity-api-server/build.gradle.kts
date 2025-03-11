@@ -9,6 +9,7 @@ kotlin {
     jvmToolchain()
     addJvmTarget()
     linuxX64()
+    linuxArm64()
 
     sourceSets {
         all {

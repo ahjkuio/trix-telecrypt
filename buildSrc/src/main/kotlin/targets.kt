@@ -68,6 +68,7 @@ fun KotlinMultiplatformExtension.addNativeTargets(configure: (KotlinNativeTarget
 fun KotlinMultiplatformExtension.addNativeDesktopTargets(configure: (KotlinNativeTarget.() -> Unit) = {}): Set<KotlinNativeTarget> =
     setOf(
         linuxX64(configure),
+        linuxArm64(configure),
         mingwX64(configure),
     )
 

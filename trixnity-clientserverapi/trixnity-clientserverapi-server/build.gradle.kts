@@ -10,6 +10,7 @@ kotlin {
     jvmToolchain()
     addJvmTarget(useJUnitPlatform = false)
     linuxX64()
+    linuxArm64()
 
     sourceSets {
         all {

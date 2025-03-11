@@ -28,6 +28,10 @@ val olmNativeTargetList = listOf(
         createTarget = { linuxX64() },
     ),
     OlmNativeTarget(
+        target = KonanTarget.LINUX_ARM64,
+        createTarget = { linuxArm64() },
+    ),
+    OlmNativeTarget(
         target = KonanTarget.MACOS_ARM64,
         createTarget = { macosArm64() },
     ),
