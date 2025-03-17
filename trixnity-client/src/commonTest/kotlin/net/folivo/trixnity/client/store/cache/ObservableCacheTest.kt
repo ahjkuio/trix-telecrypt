@@ -473,5 +473,12 @@ class ObservableCacheTest : ShouldSpec({
             indexedCut.invalidate()
             indexedCut.index.onRemove.first() shouldBe ("key" to true)
         }
+        should("not remove from cache when alreay null on upate") {
+            indexedCut = TestIndexedObservableCache("", cacheStore, cacheScope, 1.seconds)
+            val myFlow = async { indexedCut.get("key").first() }
+            indexedCut.set("key", null)
+            indexedCut.update("key") { "my elem" }
+            myFlow.await() shouldBe "my elem"
+        }
     }
 })
