@@ -208,6 +208,7 @@ internal open class ObservableCache<K : Any, V, S : ObservableCacheStore<K, V>>(
     ) : ValueUpdate<V>? {
         while (true) {
             val oldRawValue = value
+            val oldValue = oldRawValue.valueOrNull()
             // prefer cache value (when not going to be nulled)
             if (forceCacheOnly.not() && newValue != null && persist == null && oldRawValue is CacheValue.Value)
                 return null
@@ -222,8 +223,8 @@ internal open class ObservableCache<K : Any, V, S : ObservableCacheStore<K, V>>(
                 }
             }
             if (compareAndSet(oldRawValue, newRawValue)) {
-                if (forceCacheOnly.not() && persist != null && (oldRawValue.valueOrNull() != newValue)) persist(newValue)
-                return ValueUpdate(oldRawValue.valueOrNull(), newValue)
+                if (forceCacheOnly.not() && persist != null && (oldValue != newValue)) persist(newValue)
+                return ValueUpdate(oldValue, newValue)
             }
         }
     }

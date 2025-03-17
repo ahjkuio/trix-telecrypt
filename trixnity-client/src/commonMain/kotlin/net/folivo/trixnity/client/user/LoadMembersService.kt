@@ -39,7 +39,9 @@ class LoadMembersServiceImpl(
                     SyncState.RUNNING,
                     onError = { log.warn(it) { "failed loading members" } },
                 ) {
-                    val room = roomStore.get(roomId).first() ?: return@retryWhenSyncIs
+                    val room = roomStore.get(roomId).first()
+                        ?: throw IllegalStateException("room not loaded yet")
+
                     if (!room.membersLoaded) {
                         log.debug { "load members of room $roomId" }
                         val memberEvents = api.room.getMembers(
