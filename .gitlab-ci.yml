@@ -86,7 +86,7 @@ variables:
     junit: "**/build/test-results/**/TEST-*.xml"
     coverage_report:
       coverage_format: jacoco
-      path: trixnity-messenger/build/reports/kover/reportJvm.xml
+      path: build/reports/kover/reportJvm.xml
 
 .if-merge-request: &if-merge-request
   - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME != $CI_DEFAULT_BRANCH
@@ -169,6 +169,7 @@ test:linux:
   script:
     - ./gradlew
       {jvm,js,linuxX64,mingwX64,testReleaseUnit}Test -x :trixnity-client:integration-tests:jvmTest
+      testCoverage
       --stacktrace
   coverage: '/Total test coverage.+ ([0-9]{1,3}%)/'
 
