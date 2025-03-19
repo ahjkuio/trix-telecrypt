@@ -95,3 +95,26 @@ val dokkaHtmlToWebsite by tasks.registering(Copy::class) {
     outputs.cacheIf { true }
     dependsOn(":dokkaGenerate")
 }
+
+val testCoverage by tasks.registering {
+    fun collectTasksByName(project: Project, name: String, foundTasks: MutableList<Task>) {
+        project.tasks.findByName(name)?.let { foundTasks.add(it) }
+        project.subprojects.forEach { collectTasksByName(it, name, foundTasks) }
+    }
+
+    val tasks = mutableListOf<Task>().also { collectTasksByName(project, "koverXmlReport", it) }
+    dependsOn(*tasks.toTypedArray())
+    doLast {
+        val regex = """<counter type="INSTRUCTION" missed="(\d+)" covered="(\d+)"/>""".toRegex()
+        val (covered, missed) = tasks.flatMap { it.outputs.files }.mapNotNull { file ->
+            file.useLines { lines ->
+                val coverage = lines.last(regex::containsMatchIn)
+                regex.find(coverage)?.let { coverageData ->
+                    return@useLines Pair(coverageData.groupValues[2].toInt(), coverageData.groupValues[1].toInt())
+                }
+                null
+            }
+        }.reduce { acc, value -> Pair(acc.first + value.first, acc.second + value.second) }
+        println("Total test coverage: ${covered * 100 / (missed + covered)}%")
+    }
+}
