@@ -86,7 +86,7 @@ variables:
     junit: "**/build/test-results/**/TEST-*.xml"
     coverage_report:
       coverage_format: jacoco
-      path: build/reports/kover/reportJvm.xml
+      path: build/reports/kover/report.xml
 
 .if-merge-request: &if-merge-request
   - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME != $CI_DEFAULT_BRANCH
