@@ -20,7 +20,7 @@ data class DownloadThumbnail(
     @SerialName("mediaId") val mediaId: String,
     @SerialName("width") val width: Long,
     @SerialName("height") val height: Long,
-    @SerialName("method") val method: ThumbnailResizingMethod,
+    @SerialName("method") val method: ThumbnailResizingMethod? = null,
     @SerialName("animated") val animated: Boolean? = null,
     @SerialName("timeout_ms") val timeoutMs: Long? = null,
 ) : MatrixEndpoint<Unit, Media> {
