@@ -38,6 +38,7 @@ kotlin {
     addJvmTarget()
     addJsTarget(rootDir)
     addNativeAppleTargets()
+    addWasmTarget(rootDir)
 
     opensslNativeTargetList.onEach { target ->
         target.createTarget(this).apply {

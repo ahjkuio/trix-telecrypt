@@ -12,6 +12,7 @@ kotlin {
     addJvmTarget()
     addJsTarget(rootDir)
     addNativeTargets()
+    addWasmTarget(rootDir)
 
     sourceSets {
         all {

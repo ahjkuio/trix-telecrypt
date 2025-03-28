@@ -1,7 +1,9 @@
 import org.gradle.kotlin.dsl.get
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinJsTargetDsl
+import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinWasmJsTargetDsl
 import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 import org.jetbrains.kotlin.gradle.targets.jvm.tasks.KotlinJvmTest
 import java.io.File
@@ -28,6 +30,39 @@ fun KotlinMultiplatformExtension.addAndroidTarget() =
         compilations.all {
             kotlinOptions.jvmTarget = kotlinJvmTarget.toString()
         }
+    }
+
+fun KotlinMultiplatformExtension.addWasmTarget(
+    rootDir: File,
+    testEnabled: Boolean = true,
+    browserEnabled: Boolean = true,
+    nodeJsEnabled: Boolean = true,
+): KotlinWasmJsTargetDsl =
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        if (browserEnabled)
+            browser {
+                commonWebpackConfig {
+                    configDirectory = rootDir.resolve("webpack.config.d")
+                }
+                testTask {
+                    useKarma {
+                        useFirefoxHeadless()
+                        useConfigDirectory(rootDir.resolve("karma.config.d"))
+                    }
+                    enabled = testEnabled
+                }
+            }
+        if (nodeJsEnabled)
+            nodejs {
+                testTask {
+                    useMocha {
+                        timeout = "30000"
+                    }
+                    enabled = testEnabled
+                }
+            }
+        binaries.executable()
     }
 
 fun KotlinMultiplatformExtension.addJsTarget(

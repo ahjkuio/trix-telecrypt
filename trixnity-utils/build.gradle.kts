@@ -10,6 +10,10 @@ kotlin {
     addJvmTarget()
     addJsTarget(rootDir)
     addNativeTargets()
+    wasmJs {
+        browser()
+        nodejs()
+    }
 
     sourceSets {
         all {
@@ -24,6 +28,12 @@ kotlin {
             }
         }
         jsMain {
+            dependencies {
+                api(project.dependencies.platform(libs.kotlin.wrappers.bom))
+                api(libs.kotlin.wrappers.browser)
+            }
+        }
+        wasmJsMain {
             dependencies {
                 api(project.dependencies.platform(libs.kotlin.wrappers.bom))
                 api(libs.kotlin.wrappers.browser)

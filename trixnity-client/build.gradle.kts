@@ -11,6 +11,7 @@ kotlin {
     addJvmTarget()
     addJsTarget(rootDir, testEnabled = false)
     addNativeTargets()
+    addWasmTarget(rootDir, testEnabled = false)
 
     sourceSets {
         all {

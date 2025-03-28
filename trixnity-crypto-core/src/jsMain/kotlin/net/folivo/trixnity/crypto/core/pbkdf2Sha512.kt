@@ -2,12 +2,15 @@ package net.folivo.trixnity.crypto.core
 
 import io.ktor.util.*
 import js.typedarrays.Uint8Array
+import js.typedarrays.toByteArray
 import js.typedarrays.toUint8Array
 import pbkdf2
 import web.crypto.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+
+
 
 actual suspend fun generatePbkdf2Sha512(
     password: String,

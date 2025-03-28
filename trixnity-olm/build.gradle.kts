@@ -120,6 +120,7 @@ kotlin {
     addJvmTarget()
     addAndroidTarget()
     addJsTarget(rootDir)
+    addWasmTarget(rootDir)
 
     val nativeOlmTargets = olmNativeTargetList.map { target ->
         target.createTarget(this).apply {
@@ -170,6 +171,11 @@ kotlin {
             }
         }
         jsMain {
+            dependencies {
+                implementation(npm("@matrix-org/olm", libs.versions.olm.get()))
+            }
+        }
+        wasmJsMain {
             dependencies {
                 implementation(npm("@matrix-org/olm", libs.versions.olm.get()))
             }
