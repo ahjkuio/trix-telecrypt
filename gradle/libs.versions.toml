@@ -37,6 +37,7 @@ androidxSqlite = "2.5.0-rc03" # https://developer.android.com/jetpack/androidx/r
 ### logging ###
 oshaiKotlinLogging = "7.0.5" # https://github.com/oshai/kotlin-logging/releases
 logback = "1.5.18" # https://github.com/qos-ch/logback/tags
+jansi = "2.4.1" # https://github.com/fusesource/jansi/releases
 
 ### testing ###
 kotest = "6.0.0.M2" # https://github.com/kotest/kotest/releases
@@ -58,6 +59,7 @@ android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref
 kotlin-wrappers-bom = { module = "org.jetbrains.kotlin-wrappers:kotlin-wrappers-bom", version.ref = "kotlinWrappers" }
 kotlin-wrappers-browser = { module = "org.jetbrains.kotlin-wrappers:kotlin-browser" }
 kotlin-wrappers-node = { module = "org.jetbrains.kotlin-wrappers:kotlin-node" }
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 
 ### kotlinx ###
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
@@ -117,6 +119,7 @@ hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 ### logging ###
 oshai-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "oshaiKotlinLogging" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+jansi = { module = "org.fusesource.jansi:jansi", version.ref = "jansi" }
 
 ### testing ###
 kotest-common = { module = "io.kotest:kotest-common", version.ref = "kotest" }

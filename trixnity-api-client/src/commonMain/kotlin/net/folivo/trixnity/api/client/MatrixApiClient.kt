@@ -17,6 +17,7 @@ import net.folivo.trixnity.core.HttpMethod
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
 import net.folivo.trixnity.core.serialization.events.EventContentSerializerMappings
+import net.folivo.trixnity.loggingutils.koin.installTrixnityLogging
 
 open class MatrixApiClient(
     val contentMappings: EventContentSerializerMappings = DefaultEventContentSerializerMappings,
@@ -40,6 +41,7 @@ open class MatrixApiClient(
                 throw MatrixServerException(response.status, errorResponse, null)
             }
         }
+        installTrixnityLogging()
         expectSuccess = false
 
         install(PlatformUserAgentPlugin)

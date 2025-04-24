@@ -25,7 +25,7 @@ kotlin {
                 implementation(libs.ktor.client.resources)
                 implementation(libs.ktor.serialization.kotlinx.json)
 
-                implementation(libs.oshai.logging)
+                implementation(projects.loggingUtils.loggingUtilsKtorClient)
             }
         }
         commonTest {
@@ -36,11 +36,8 @@ kotlin {
                 implementation(libs.ktor.client.mock)
                 implementation(libs.kotest.assertions.core)
                 implementation(libs.kotlinx.coroutines.test)
-            }
-        }
-        jvmTest {
-            dependencies {
-                implementation(libs.logback.classic)
+
+                implementation(projects.loggingUtils.loggingUtilsTest)
             }
         }
     }
