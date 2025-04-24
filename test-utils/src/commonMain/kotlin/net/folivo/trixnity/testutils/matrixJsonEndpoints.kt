@@ -24,7 +24,7 @@ import net.folivo.trixnity.core.MatrixEndpoint
 import net.folivo.trixnity.core.MatrixServerException
 import kotlin.jvm.JvmName
 
-val matrixEndpointLog = KotlinLogging.logger {}
+val matrixEndpointLog = KotlinLogging.logger("net.folivo.trixnity.testutils.MatrixJsonEndpoints")
 
 data class CustomErrorResponse(val httpStatusCode: HttpStatusCode, override val message: String) : Exception(message)
 

@@ -9,7 +9,7 @@ import kotlinx.coroutines.job
 import kotlinx.serialization.json.Json
 import net.folivo.trixnity.core.serialization.events.EventContentSerializerMappings
 
-private val log = KotlinLogging.logger {}
+private val log = KotlinLogging.logger("net.folivo.trixnity.testutils.MockEngineFactory")
 
 fun CoroutineScope.scopedMockEngine(
     withDefaultResponse: Boolean = true,

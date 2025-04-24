@@ -31,7 +31,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.time.Duration
 
-private val log = KotlinLogging.logger {}
+private val log = KotlinLogging.logger("net.folivo.trixnity.client.MatrixClient")
 
 interface MatrixClient : AutoCloseable {
     companion object
