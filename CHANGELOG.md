@@ -11,9 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Fully switch to kotlin test
+
 ### Deprecated
 
 ### Removed
+
+- Remove Kotest Runner
 
 ### Fixed
 
