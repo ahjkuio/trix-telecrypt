@@ -2,12 +2,10 @@ package net.folivo.trixnity.olm
 
 import io.kotest.matchers.shouldNot
 import io.kotest.matchers.string.beBlank
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class OlmPkEncryptionTest {
+class OlmPkEncryptionTest : Logged {
 
     @Test
     fun encrypt() = runTest {

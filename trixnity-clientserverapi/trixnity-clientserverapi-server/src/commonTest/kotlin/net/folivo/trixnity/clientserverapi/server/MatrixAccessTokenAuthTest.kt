@@ -25,7 +25,7 @@ import net.folivo.trixnity.core.serialization.createDefaultEventContentSerialize
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import kotlin.test.Test
 
-class MatrixAccessTokenAuthTest {
+class MatrixAccessTokenAuthTest : Logged {
     private val json = createMatrixEventJson()
     private val mapping = createDefaultEventContentSerializerMappings()
     private val principal = MatrixClientPrincipal(UserId("user", "server"), "deviceId")

@@ -28,7 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.fail
 
-class UsersApiClientTest {
+class UsersApiClientTest : Logged {
 
     @Test
     fun shouldSetDisplayName() = runTest {

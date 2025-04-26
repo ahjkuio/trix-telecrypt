@@ -7,9 +7,10 @@ import io.ktor.utils.io.core.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.loggingutils.test.Logged
 import kotlin.test.Test
 
-class ByteArrayFlowTest {
+class ByteArrayFlowTest : Logged {
     private val helloBytes = "hello".toByteArray()
     private val helloBytesFlow = flowOf("he".toByteArray(), "llo".toByteArray())
 

@@ -10,7 +10,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class AppserviceApiClientTest {
+class AppserviceApiClientTest : Logged {
 
     @Test
     fun shouldPing() = runTest {

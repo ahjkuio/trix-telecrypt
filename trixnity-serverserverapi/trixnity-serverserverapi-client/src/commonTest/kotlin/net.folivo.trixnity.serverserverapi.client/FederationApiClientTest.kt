@@ -27,7 +27,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class FederationApiClientTest {
+class FederationApiClientTest : Logged {
     private val pdu: SignedPersistentDataUnit<*> = Signed(
         PersistentDataUnit.PersistentDataUnitV3.PersistentMessageDataUnitV3(
             authEvents = listOf(),

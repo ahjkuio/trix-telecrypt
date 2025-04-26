@@ -14,7 +14,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class DiscoveryApiClientTest {
+class DiscoveryApiClientTest : Logged {
     @Test
     fun shouldGetWellKnown() = runTest {
         val matrixRestClient = MatrixServerServerApiClientImpl(

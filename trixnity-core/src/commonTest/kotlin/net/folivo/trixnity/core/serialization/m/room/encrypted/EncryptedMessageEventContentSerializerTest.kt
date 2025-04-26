@@ -2,6 +2,7 @@ package net.folivo.trixnity.core.serialization.m.room.encrypted
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import net.folivo.trixnity.core.Logged
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.room.EncryptedMessageEventContent
@@ -13,7 +14,7 @@ import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class EncryptedMessageEventContentSerializerTest {
+class EncryptedMessageEventContentSerializerTest : Logged {
 
     private val json = createMatrixEventJson()
 

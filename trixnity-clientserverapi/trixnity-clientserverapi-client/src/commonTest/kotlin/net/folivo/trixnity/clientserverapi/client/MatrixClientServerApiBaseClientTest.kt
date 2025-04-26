@@ -28,7 +28,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class MatrixClientServerApiBaseClientTest {
+class MatrixClientServerApiBaseClientTest : Logged {
 
     private val json = createMatrixEventJson()
     private val mappings = createDefaultEventContentSerializerMappings()

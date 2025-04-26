@@ -1,8 +1,6 @@
 package net.folivo.trixnity.client.notification
 
 import io.kotest.assertions.assertSoftly
-import io.kotest.assertions.nondeterministic.continually
-import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -12,7 +10,6 @@ import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.RoomServiceMock
 import net.folivo.trixnity.client.notification.NotificationService.Notification
 import net.folivo.trixnity.client.store.*
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClientImpl
 import net.folivo.trixnity.clientserverapi.client.SyncState
 import net.folivo.trixnity.clientserverapi.model.sync.Sync
 import net.folivo.trixnity.clientserverapi.model.sync.Sync.Response.Rooms.JoinedRoom.RoomSummary
@@ -27,11 +24,8 @@ import net.folivo.trixnity.core.model.events.ClientEvent.StrippedStateEvent
 import net.folivo.trixnity.core.model.events.MessageEventContent
 import net.folivo.trixnity.core.model.events.idOrNull
 import net.folivo.trixnity.core.model.events.m.PushRulesEventContent
+import net.folivo.trixnity.core.model.events.m.room.*
 import net.folivo.trixnity.core.model.events.m.room.EncryptedMessageEventContent.MegolmEncryptedMessageEventContent
-import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
-import net.folivo.trixnity.core.model.events.m.room.Membership
-import net.folivo.trixnity.core.model.events.m.room.PowerLevelsEventContent
-import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.push.PushAction.Notify
@@ -41,62 +35,479 @@ import net.folivo.trixnity.core.model.push.PushRuleSet
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
+import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class NotificationServiceTest : ShouldSpec(body)
+class NotificationServiceTest : BaseTest() {
 
-private val body: ShouldSpec.() -> Unit = {
-    timeout = 30_000
+    private val roomStore = getInMemoryRoomStore().apply {
+        scheduleSetup { update(roomId) { Room(roomId) } }
+    }
+    private val roomStateStore = getInMemoryRoomStateStore()
+    private val roomUserStore = getInMemoryRoomUserStore()
+    private val globalAccountDataStore = getInMemoryGlobalAccountDataStore()
+    
+    private val json = createMatrixEventJson()
+    private val apiConfig = PortableMockEngineConfig()
+    private val api = mockMatrixClientServerApiClient(apiConfig, json)
+    
+    private val room = RoomServiceMock()
 
-    lateinit var roomStore: RoomStore
-    lateinit var roomStateStore: RoomStateStore
-    lateinit var roomUserStore: RoomUserStore
-    lateinit var globalAccountDataStore: GlobalAccountDataStore
-    lateinit var scope: CoroutineScope
-    val json = createMatrixEventJson()
-    lateinit var api: MatrixClientServerApiClientImpl
-    lateinit var apiConfig: PortableMockEngineConfig
-    lateinit var room: RoomServiceMock
+    private val roomId = RoomId("room", "localhost")
+    private val user1 = UserId("user1", "localhost")
+    private val otherUser = UserId("otherUser", "localhost")
+    private val user1DisplayName = "User1 🦊"
+    private val currentSyncState = MutableStateFlow(SyncState.RUNNING)
 
-    val roomId = RoomId("room", "localhost")
-    val user1 = UserId("user1", "localhost")
-    val otherUser = UserId("otherUser", "localhost")
-    val user1DisplayName = "User1 🦊"
-    val currentSyncState = MutableStateFlow(SyncState.RUNNING)
+    private val cut = NotificationServiceImpl(
+        UserInfo(user1, "", Key.Ed25519Key(null, ""), Key.Curve25519Key(null, "")),
+        api,
+        room,
+        roomStore,
+        roomStateStore,
+        roomUserStore,
+        globalAccountDataStore,
+        json,
+        CurrentSyncState(currentSyncState)
+    )
 
-    lateinit var cut: NotificationServiceImpl
+    @Test
+    fun `getNotifications » wait for sync to be started or running`() = runTestWithSetup {
+        currentSyncState.value = SyncState.INITIAL_SYNC
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                pushRules(
+                    listOf(
+                        pushRuleInvitation(),
+                    )
+                )
+            )
+        )
+        val invitation = StrippedStateEvent(
+            content = MemberEventContent(
+                membership = Membership.INVITE,
+                displayName = user1DisplayName,
+            ),
+            sender = otherUser,
+            roomId = roomId,
+            stateKey = user1.full,
+        )
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(timeout = 0)) {
+                Sync.Response(
+                    nextBatch = "next",
+                    room = Sync.Response.Rooms(
+                        invite = mapOf(
+                            roomId to Sync.Response.Rooms.InvitedRoom(
+                                inviteState = Sync.Response.Rooms.InvitedRoom.InviteState(
+                                    events = listOf(invitation)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
+        }
 
-    beforeTest {
-        currentSyncState.value = SyncState.RUNNING
-        room = RoomServiceMock()
-        val (newApi, newApiConfig) = mockMatrixClientServerApiClient(json)
-        api = newApi
-        apiConfig = newApiConfig
-        scope = CoroutineScope(Dispatchers.Default)
-        roomStore = getInMemoryRoomStore(scope)
-        roomStateStore = getInMemoryRoomStateStore(scope)
-        roomUserStore = getInMemoryRoomUserStore(scope)
-        globalAccountDataStore = getInMemoryGlobalAccountDataStore(scope)
-        roomStore.update(roomId) { Room(roomId) }
-        cut = NotificationServiceImpl(
-            UserInfo(user1, "", Key.Ed25519Key(null, ""), Key.Curve25519Key(null, "")),
-            api,
-            room,
-            roomStore,
-            roomStateStore,
-            roomUserStore,
-            globalAccountDataStore,
-            json,
-            CurrentSyncState(currentSyncState)
+        checkNoNotification()
+    }
+
+    @Test
+    fun `getNotifications » do nothing when no events`() = runTestWithSetup {
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(timeout = 0)) {
+                Sync.Response("next")
+            }
+        }
+        globalAccountDataStore.save(GlobalAccountDataEvent(pushRules(listOf(pushRuleDisplayName()))))
+
+        checkNoNotification()
+    }
+
+    @Test
+    fun `getNotifications » notify on invite`() = runTestWithSetup {
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                pushRules(
+                    listOf(
+                        pushRuleInvitation(),
+                    )
+                )
+            )
+        )
+        val invitation = StrippedStateEvent(
+            content = MemberEventContent(
+                membership = Membership.INVITE,
+                displayName = user1DisplayName,
+            ),
+            sender = otherUser,
+            roomId = roomId,
+            stateKey = user1.full,
+        )
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(timeout = 0)) {
+                Sync.Response(
+                    nextBatch = "next",
+                    room = Sync.Response.Rooms(
+                        invite = mapOf(
+                            roomId to Sync.Response.Rooms.InvitedRoom(
+                                inviteState = Sync.Response.Rooms.InvitedRoom.InviteState(
+                                    events = listOf(invitation)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
+        }
+
+        checkNotifications {
+            it.first() shouldBe Notification(invitation, setOf(Notify))
+        }
+    }
+
+    private val newTimelineEvent = messageEventWithContent(
+        roomId, RoomMessageEventContent.TextBased.Text(
+            body = "Hello User1 🦊!"
+        )
+    )
+
+    @Test
+    fun `getNotification » new timeline events » check push rules and notify`() = runTestWithSetup {
+        newTimelineEventsSetup()
+        checkNotifications {
+            it.first() shouldBe Notification(newTimelineEvent.event, setOf(Notify))
+        }
+    }
+    @Test
+    fun `getNotification » new timeline events » have correct order`() = runTestWithSetup {
+        newTimelineEventsSetup()
+        val timelineEvents = (0..99).map {
+            messageEventWithContent(
+                roomId, RoomMessageEventContent.TextBased.Text(
+                    body = "Hello User1 🦊! ($it)"
+                )
+            )
+        }
+        room.returnGetTimelineEventsOnce = timelineEvents.asFlow()
+
+        checkNotifications {
+            it.take(100).toList() shouldBe timelineEvents.map { Notification(it.event, setOf(Notify)) }
+        }
+    }
+    @Test
+    fun `getNotification » new timeline events » not notify on own messages`() = runTestWithSetup {
+        newTimelineEventsSetup()
+        val timelineEvents = (0..9).map {
+            messageEventWithContent(
+                roomId, RoomMessageEventContent.TextBased.Text(
+                    body = "Hello User1 🦊! ($it)"
+                ),
+                sender = if (it == 0 || it == 9) user1 else otherUser
+            )
+        }
+        room.returnGetTimelineEventsOnce = timelineEvents.asFlow()
+
+        checkNotifications {
+            it.take(8).toList() shouldBe timelineEvents.drop(1).dropLast(1).map {
+                Notification(it.event, setOf(Notify))
+            }
+        }
+    }
+
+    private val newDecryptedTimelineEvent = messageEventWithContent(
+        roomId, MegolmEncryptedMessageEventContent(
+            "", Curve25519KeyValue(""), "", ""
+        ), RoomMessageEventContent.TextBased.Text(
+            body = "Hello User1 🦊!"
+        )
+    )
+
+    @Test
+    fun `getTimelineEvents » new decrypted timeline events » check push rules and notify`() = runTestWithSetup {
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(timeout = 0)) {
+                Sync.Response("next")
+            }
+        }
+        room.returnGetTimelineEventsOnce = flowOf(newDecryptedTimelineEvent)
+        
+        setUser1DisplayName(roomId)
+        globalAccountDataStore.save(GlobalAccountDataEvent(pushRules(listOf(pushRuleDisplayName()))))
+
+        checkNotifications {
+            assertSoftly(it.first()) {
+                event.idOrNull shouldBe newDecryptedTimelineEvent.eventId
+                event.content shouldBe newDecryptedTimelineEvent.content?.getOrThrow()
+            }
+        }
+    }
+
+    private val pushRulesTimelineEvent = messageEventWithContent(
+        roomId, RoomMessageEventContent.TextBased.Text(
+            body = "Hello User1 🦊!"
+        )
+    )
+
+    @Test
+    fun `getNotifications » push rules » room member count » notify when met`() = runTestWithSetup {
+        roomMemberCountSetup()
+        roomStore.update(roomId) {
+            Room(roomId, name = RoomDisplayName(summary = RoomSummary(joinedMemberCount = 2)))
+        }
+
+        checkNotifications {
+            it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
+        }
+    }
+    @Test
+    fun `getNotifications » push rules » room member count » not notify when not met`() = runTestWithSetup {
+        roomMemberCountSetup()
+        roomStore.update(roomId) {
+            Room(roomId, name = RoomDisplayName(summary = RoomSummary(joinedMemberCount = 1)))
+        }
+        checkNoNotification()
+    }
+
+    @Test
+    fun `getNotifications » push rules » permission level » notify when met`() = runTestWithSetup {
+        permissionLevelSetup()
+        roomStateStore.save(
+            StateEvent(
+                PowerLevelsEventContent(
+                    notifications = PowerLevelsEventContent.Notifications(50),
+                    users = mapOf(otherUser to 50, user1 to 30)
+                ),
+                id = EventId("\$powerLevel"),
+                sender = user1,
+                roomId = roomId,
+                originTimestamp = 0L,
+                stateKey = "",
+            )
+        )
+
+        checkNotifications {
+            it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
+        }
+    }
+    @Test
+    fun `getNotifications » push rules » permission level » not notify when not met`() = runTestWithSetup {
+        permissionLevelSetup()
+        roomStateStore.save(
+            StateEvent(
+                PowerLevelsEventContent(
+                    notifications = PowerLevelsEventContent.Notifications(100),
+                    users = mapOf(otherUser to 50, user1 to 30)
+                ),
+                id = EventId("\$powerLevel"),
+                sender = user1,
+                roomId = roomId,
+                originTimestamp = 0L,
+                stateKey = "",
+            )
+        )
+        checkNoNotification()
+    }
+
+    @Test
+    fun `getNotifications » push rules » not notify when push rule disabled`() = runTestWithSetup {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                pushRules(listOf(pushRuleEventMatchTriggeredNotEnabled()))
+            )
+        )
+        checkNoNotification()
+    }
+
+    @Test
+    fun `getNotifications » push rules » multiple conditions » should notify when all conditions match`() = runTestWithSetup {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                pushRules(listOf(pushRuleWithMultipleConditions()))
+            )
+        )
+        setUser1DisplayName(roomId)
+
+        checkNotifications {
+            it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
+        }
+    }
+    @Test
+    fun `getNotifications » push rules » multiple conditions » not notify when one condition matches`() = runTestWithSetup {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                pushRules(listOf(pushRuleWithMultipleConditions()))
+            )
+        )
+        checkNoNotification()
+    }
+
+    @Test
+    fun `getNotifications » push rules » always notify when no conditions`() = runTestWithSetup {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                pushRules(listOf(pushRuleNoCondition()))
+            )
+        )
+        checkNotifications {
+            it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
+        }
+    }
+    @Test
+    fun `getNotifications » push rules » override`() = runTestWithSetup {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                PushRulesEventContent(
+                    global = PushRuleSet(
+                        override = listOf(
+                            PushRule.Override(
+                                ruleId = "customRule10",
+                                enabled = true,
+                                default = false,
+                                conditions = setOf(PushCondition.EventMatch("content.body", "*User*")),
+                                actions = setOf()
+                            ),
+                            pushRuleDisplayName()
+                        )
+                    )
+                )
+            )
+        )
+        setUser1DisplayName(roomId)
+
+        checkNoNotification()
+    }
+
+    @Test
+    fun `getNotifications » push rules » room push rules » ignore other room's rules`() = runTestWithSetup {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                PushRulesEventContent(
+                    global = PushRuleSet(
+                        override = listOf(
+                            pushRuleDisplayName()
+                        ),
+                        room = listOf(
+                            PushRule.Room(
+                                roomId = RoomId("!andNowForSomethingCompletelyDifferent:localhost"),
+                                enabled = true,
+                                default = false,
+                                actions = setOf(Notify)
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        checkNoNotification()
+    }
+    @Test
+    fun `getNotifications » push rules » room push rules » consider this room's rule`() = runTestWithSetup {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                PushRulesEventContent(
+                    global = PushRuleSet(
+                        override = listOf(
+                            pushRuleDisplayName()
+                        ),
+                        room = listOf(
+                            PushRule.Room(
+                                roomId = roomId,
+                                enabled = true,
+                                default = false,
+                                actions = setOf(Notify)
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        checkNotifications {
+            it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
+        }
+    }
+
+    @Test
+    fun `getNotifications » push actions » not notify when action says it`() = runTestWithSetup {
+        val timelineEvent = messageEventWithContent(
+            roomId, RoomMessageEventContent.TextBased.Text(
+                body = "Hello User1 🦊!"
+            )
+        )
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(timeout = 0)) {
+                Sync.Response("next")
+            }
+        }
+        room.returnGetTimelineEventsOnce = flowOf(timelineEvent)
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(pushRules(listOf(pushRuleEventMatchTriggeredDontNotify())))
+        )
+        checkNoNotification()
+    }
+
+
+    @Test
+    fun `getEventProperty » get property from path`() = runTestWithSetup {
+        val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b" to JsonPrimitive("value"))))) }
+        cut.getEventProperty(input, "a.b") shouldBe JsonPrimitive("value")
+    }
+    @Test
+    fun `getEventProperty » return null when property not found`() = runTestWithSetup {
+        val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b.c" to JsonPrimitive("value"))))) }
+        cut.getEventProperty(input, "a.b.c") shouldBe null
+    }
+    @Test
+    fun `getEventProperty » escape path`() = runTestWithSetup {
+        val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b.c" to JsonPrimitive("value"))))) }
+        cut.getEventProperty(input, "a.b\\.c") shouldBe JsonPrimitive("value")
+    }
+
+    private suspend fun newTimelineEventsSetup() {
+        setUser1DisplayName(roomId)
+        globalAccountDataStore.save(GlobalAccountDataEvent(pushRules(listOf(pushRuleDisplayName()))))
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(timeout = 0)) {
+                Sync.Response("next")
+            }
+        }
+        room.returnGetTimelineEventsOnce = flowOf(newTimelineEvent)
+    }
+
+    private fun pushRulesSetup() {
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(timeout = 0)) {
+                Sync.Response("next")
+            }
+        }
+        room.returnGetTimelineEventsOnce = flowOf(pushRulesTimelineEvent)
+    }
+
+    private suspend fun roomMemberCountSetup() {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(pushRules(listOf(pushRuleMemberCountGreaterEqual2())))
         )
     }
 
-    afterTest {
-        scope.cancel()
+    private suspend fun permissionLevelSetup() {
+        pushRulesSetup()
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(pushRules(listOf(pushRulePowerLevelRoom())))
+        )
     }
 
-    fun pushRules(overridePushRules: List<PushRule.Override>) = PushRulesEventContent(
+    private fun pushRules(overridePushRules: List<PushRule.Override>) = PushRulesEventContent(
         global = PushRuleSet(
             override = overridePushRules,
             content = listOf(),
@@ -106,7 +517,7 @@ private val body: ShouldSpec.() -> Unit = {
         )
     )
 
-    fun pushRuleDisplayName() = PushRule.Override(
+    private fun pushRuleDisplayName() = PushRule.Override(
         ruleId = ".m.rule.contains_display_name",
         enabled = true,
         default = true,
@@ -114,7 +525,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(Notify),
     )
 
-    fun pushRuleInvitation() = PushRule.Override(
+    private fun pushRuleInvitation() = PushRule.Override(
         ruleId = ".m.rule.invite_for_me",
         enabled = true,
         default = true,
@@ -126,7 +537,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(Notify),
     )
 
-    fun pushRuleEventMatchTriggeredDontNotify() = PushRule.Override(
+    private fun pushRuleEventMatchTriggeredDontNotify() = PushRule.Override(
         ruleId = "customRule1",
         enabled = true,
         default = false,
@@ -134,7 +545,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(),
     )
 
-    fun pushRuleEventMatchTriggeredNotEnabled() = PushRule.Override(
+    private fun pushRuleEventMatchTriggeredNotEnabled() = PushRule.Override(
         ruleId = "customRule1",
         enabled = false,
         default = false,
@@ -142,7 +553,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(Notify),
     )
 
-    fun pushRuleMemberCountGreaterEqual2() = PushRule.Override(
+    private fun pushRuleMemberCountGreaterEqual2() = PushRule.Override(
         ruleId = "customRule2",
         enabled = true,
         default = false,
@@ -150,7 +561,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(Notify)
     )
 
-    fun pushRulePowerLevelRoom() = PushRule.Override(
+    private fun pushRulePowerLevelRoom() = PushRule.Override(
         ruleId = "customRule3",
         enabled = true,
         default = false,
@@ -158,7 +569,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(Notify)
     )
 
-    fun pushRuleNoCondition() = PushRule.Override(
+    private fun pushRuleNoCondition() = PushRule.Override(
         ruleId = "customRule4",
         enabled = true,
         default = false,
@@ -166,7 +577,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(Notify)
     )
 
-    fun pushRuleWithMultipleConditions() = PushRule.Override(
+    private fun pushRuleWithMultipleConditions() = PushRule.Override(
         ruleId = "customRule5",
         enabled = true,
         default = false,
@@ -174,7 +585,7 @@ private val body: ShouldSpec.() -> Unit = {
         actions = setOf(Notify)
     )
 
-    fun messageEventWithContent(
+    private fun messageEventWithContent(
         roomId: RoomId,
         content: MessageEventContent,
         decryptedContent: MessageEventContent = content,
@@ -193,7 +604,7 @@ private val body: ShouldSpec.() -> Unit = {
         gap = null
     )
 
-    suspend fun setUser1DisplayName(roomId: RoomId) {
+    private suspend fun setUser1DisplayName(roomId: RoomId) {
         roomUserStore.update(
             user1,
             roomId
@@ -214,7 +625,7 @@ private val body: ShouldSpec.() -> Unit = {
         }
     }
 
-    suspend fun checkNoNotification() = coroutineScope {
+    private suspend fun checkNoNotification() = coroutineScope {
         api.sync.start()
 
         val notifications = async { cut.getNotifications(0.seconds).first() }
@@ -227,417 +638,11 @@ private val body: ShouldSpec.() -> Unit = {
         api.sync.cancel()
     }
 
-    suspend fun checkNotifications(block: suspend (Flow<Notification>) -> Unit) = coroutineScope {
+    private suspend fun checkNotifications(block: suspend (Flow<Notification>) -> Unit) = coroutineScope {
         api.sync.start()
 
         block(cut.getNotifications(0.seconds))
 
         api.sync.cancel()
-    }
-
-    context("getNotifications") {
-        should("wait for sync to be started or running") {
-            currentSyncState.value = SyncState.INITIAL_SYNC
-            globalAccountDataStore.save(
-                GlobalAccountDataEvent(
-                    pushRules(
-                        listOf(
-                            pushRuleInvitation(),
-                        )
-                    )
-                )
-            )
-            val invitation = StrippedStateEvent(
-                content = MemberEventContent(
-                    membership = Membership.INVITE,
-                    displayName = user1DisplayName,
-                ),
-                sender = otherUser,
-                roomId = roomId,
-                stateKey = user1.full,
-            )
-            apiConfig.endpoints {
-                matrixJsonEndpoint(Sync(timeout = 0)) {
-                    Sync.Response(
-                        nextBatch = "next",
-                        room = Sync.Response.Rooms(
-                            invite = mapOf(
-                                roomId to Sync.Response.Rooms.InvitedRoom(
-                                    inviteState = Sync.Response.Rooms.InvitedRoom.InviteState(
-                                        events = listOf(invitation)
-                                    )
-                                )
-                            )
-                        )
-                    )
-                }
-            }
-
-            checkNoNotification()
-        }
-
-        should("do nothing when no events") {
-            apiConfig.endpoints {
-                matrixJsonEndpoint(Sync(timeout = 0)) {
-                    Sync.Response("next")
-                }
-            }
-            globalAccountDataStore.save(GlobalAccountDataEvent(pushRules(listOf(pushRuleDisplayName()))))
-
-            checkNoNotification()
-        }
-        should("notify on invite") {
-            globalAccountDataStore.save(
-                GlobalAccountDataEvent(
-                    pushRules(
-                        listOf(
-                            pushRuleInvitation(),
-                        )
-                    )
-                )
-            )
-            val invitation = StrippedStateEvent(
-                content = MemberEventContent(
-                    membership = Membership.INVITE,
-                    displayName = user1DisplayName,
-                ),
-                sender = otherUser,
-                roomId = roomId,
-                stateKey = user1.full,
-            )
-            apiConfig.endpoints {
-                matrixJsonEndpoint(Sync(timeout = 0)) {
-                    Sync.Response(
-                        nextBatch = "next",
-                        room = Sync.Response.Rooms(
-                            invite = mapOf(
-                                roomId to Sync.Response.Rooms.InvitedRoom(
-                                    inviteState = Sync.Response.Rooms.InvitedRoom.InviteState(
-                                        events = listOf(invitation)
-                                    )
-                                )
-                            )
-                        )
-                    )
-                }
-            }
-
-            checkNotifications {
-                it.first() shouldBe Notification(invitation, setOf(Notify))
-            }
-        }
-        context("new timeline events") {
-            val timelineEvent = messageEventWithContent(
-                roomId, RoomMessageEventContent.TextBased.Text(
-                    body = "Hello User1 🦊!"
-                )
-            )
-            beforeTest {
-                setUser1DisplayName(roomId)
-                globalAccountDataStore.save(GlobalAccountDataEvent(pushRules(listOf(pushRuleDisplayName()))))
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync(timeout = 0)) {
-                        Sync.Response("next")
-                    }
-                }
-                room.returnGetTimelineEventsOnce = flowOf(timelineEvent)
-            }
-            should("check push rules and notify") {
-                checkNotifications {
-                    it.first() shouldBe Notification(timelineEvent.event, setOf(Notify))
-                }
-            }
-            should("have correct order") {
-                val timelineEvents = (0..99).map {
-                    messageEventWithContent(
-                        roomId, RoomMessageEventContent.TextBased.Text(
-                            body = "Hello User1 🦊! ($it)"
-                        )
-                    )
-                }
-                room.returnGetTimelineEventsOnce = timelineEvents.asFlow()
-
-                checkNotifications {
-                    it.take(100).toList() shouldBe timelineEvents.map { Notification(it.event, setOf(Notify)) }
-                }
-            }
-            should("not notify on own messages") {
-                val timelineEvents = (0..9).map {
-                    messageEventWithContent(
-                        roomId, RoomMessageEventContent.TextBased.Text(
-                            body = "Hello User1 🦊! ($it)"
-                        ),
-                        sender = if (it == 0 || it == 9) user1 else otherUser
-                    )
-                }
-                room.returnGetTimelineEventsOnce = timelineEvents.asFlow()
-
-                checkNotifications {
-                    it.take(8).toList() shouldBe timelineEvents.drop(1).dropLast(1).map {
-                        Notification(it.event, setOf(Notify))
-                    }
-                }
-            }
-        }
-
-        context("new decrypted timeline events") {
-            val timelineEvent = messageEventWithContent(
-                roomId, MegolmEncryptedMessageEventContent(
-                    "", Curve25519KeyValue(""), "", ""
-                ), RoomMessageEventContent.TextBased.Text(
-                    body = "Hello User1 🦊!"
-                )
-            )
-            beforeTest {
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync(timeout = 0)) {
-                        Sync.Response("next")
-                    }
-                }
-                room.returnGetTimelineEventsOnce = flowOf(timelineEvent)
-            }
-            should("check push rules and notify") {
-                setUser1DisplayName(roomId)
-                globalAccountDataStore.save(GlobalAccountDataEvent(pushRules(listOf(pushRuleDisplayName()))))
-
-                checkNotifications {
-                    assertSoftly(it.first()) {
-                        event.idOrNull shouldBe timelineEvent.eventId
-                        event.content shouldBe timelineEvent.content?.getOrThrow()
-                    }
-                }
-            }
-        }
-        context("push rules") {
-            val timelineEvent = messageEventWithContent(
-                roomId, RoomMessageEventContent.TextBased.Text(
-                    body = "Hello User1 🦊!"
-                )
-            )
-            beforeTest {
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync(timeout = 0)) {
-                        Sync.Response("next")
-                    }
-                }
-                room.returnGetTimelineEventsOnce = flowOf(timelineEvent)
-            }
-            context("room member count") {
-                beforeTest {
-                    globalAccountDataStore.save(
-                        GlobalAccountDataEvent(pushRules(listOf(pushRuleMemberCountGreaterEqual2())))
-                    )
-                }
-                should("notify when met") {
-                    roomStore.update(roomId) {
-                        Room(roomId, name = RoomDisplayName(summary = RoomSummary(joinedMemberCount = 2)))
-                    }
-
-                    checkNotifications {
-                        it.first() shouldBe Notification(timelineEvent.event, setOf(Notify))
-                    }
-                }
-                should("not notify when not met") {
-                    roomStore.update(roomId) {
-                        Room(roomId, name = RoomDisplayName(summary = RoomSummary(joinedMemberCount = 1)))
-                    }
-                    checkNoNotification()
-                }
-            }
-            context("permission level") {
-                beforeTest {
-                    globalAccountDataStore.save(
-                        GlobalAccountDataEvent(pushRules(listOf(pushRulePowerLevelRoom())))
-                    )
-                }
-                should("notify when met") {
-                    roomStateStore.save(
-                        StateEvent(
-                            PowerLevelsEventContent(
-                                notifications = PowerLevelsEventContent.Notifications(50),
-                                users = mapOf(otherUser to 50, user1 to 30)
-                            ),
-                            id = EventId("\$powerLevel"),
-                            sender = user1,
-                            roomId = roomId,
-                            originTimestamp = 0L,
-                            stateKey = "",
-                        )
-                    )
-
-                    checkNotifications {
-                        it.first() shouldBe Notification(timelineEvent.event, setOf(Notify))
-                    }
-                }
-                should("not notify when not met") {
-                    roomStateStore.save(
-                        StateEvent(
-                            PowerLevelsEventContent(
-                                notifications = PowerLevelsEventContent.Notifications(100),
-                                users = mapOf(otherUser to 50, user1 to 30)
-                            ),
-                            id = EventId("\$powerLevel"),
-                            sender = user1,
-                            roomId = roomId,
-                            originTimestamp = 0L,
-                            stateKey = "",
-                        )
-                    )
-                    checkNoNotification()
-                }
-            }
-            should("not notify when push rule disabled") {
-                globalAccountDataStore.save(
-                    GlobalAccountDataEvent(
-                        pushRules(listOf(pushRuleEventMatchTriggeredNotEnabled()))
-                    )
-                )
-                checkNoNotification()
-            }
-            context("multiple conditions") {
-                should("should notify when all conditions match") {
-                    globalAccountDataStore.save(
-                        GlobalAccountDataEvent(
-                            pushRules(listOf(pushRuleWithMultipleConditions()))
-                        )
-                    )
-                    setUser1DisplayName(roomId)
-
-                    checkNotifications {
-                        it.first() shouldBe Notification(timelineEvent.event, setOf(Notify))
-                    }
-                }
-                should("not notify when one condition matches") {
-                    globalAccountDataStore.save(
-                        GlobalAccountDataEvent(
-                            pushRules(listOf(pushRuleWithMultipleConditions()))
-                        )
-                    )
-                    checkNoNotification()
-                }
-            }
-            should("always notify when no conditions") {
-                println("executing mythings")
-                globalAccountDataStore.save(
-                    GlobalAccountDataEvent(
-                        pushRules(listOf(pushRuleNoCondition()))
-                    )
-                )
-                checkNotifications {
-                    println("checking notifications")
-                    it.first() shouldBe Notification(timelineEvent.event, setOf(Notify))
-                    println("done")
-                }
-            }
-            should("override") {
-                globalAccountDataStore.save(
-                    GlobalAccountDataEvent(
-                        PushRulesEventContent(
-                            global = PushRuleSet(
-                                override = listOf(
-                                    PushRule.Override(
-                                        ruleId = "customRule10",
-                                        enabled = true,
-                                        default = false,
-                                        conditions = setOf(PushCondition.EventMatch("content.body", "*User*")),
-                                        actions = setOf()
-                                    ),
-                                    pushRuleDisplayName()
-                                )
-                            )
-                        )
-                    )
-                )
-                setUser1DisplayName(roomId)
-
-                checkNoNotification()
-            }
-
-            context("room push rules") {
-                should("ignore other room's rules") {
-                    globalAccountDataStore.save(
-                        GlobalAccountDataEvent(
-                            PushRulesEventContent(
-                                global = PushRuleSet(
-                                    override = listOf(
-                                        pushRuleDisplayName()
-                                    ),
-                                    room = listOf(
-                                        PushRule.Room(
-                                            roomId = RoomId("!andNowForSomethingCompletelyDifferent:localhost"),
-                                            enabled = true,
-                                            default = false,
-                                            actions = setOf(Notify)
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    )
-
-                    checkNoNotification()
-                }
-                should("consider this room's rule") {
-                    globalAccountDataStore.save(
-                        GlobalAccountDataEvent(
-                            PushRulesEventContent(
-                                global = PushRuleSet(
-                                    override = listOf(
-                                        pushRuleDisplayName()
-                                    ),
-                                    room = listOf(
-                                        PushRule.Room(
-                                            roomId = roomId,
-                                            enabled = true,
-                                            default = false,
-                                            actions = setOf(Notify)
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    )
-
-                    checkNotifications {
-                        it.first() shouldBe Notification(timelineEvent.event, setOf(Notify))
-                    }
-                }
-            }
-        }
-        context("push actions") {
-            val timelineEvent = messageEventWithContent(
-                roomId, RoomMessageEventContent.TextBased.Text(
-                    body = "Hello User1 🦊!"
-                )
-            )
-            beforeTest {
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync(timeout = 0)) {
-                        Sync.Response("next")
-                    }
-                }
-                room.returnGetTimelineEventsOnce = flowOf(timelineEvent)
-            }
-            should("not notify when action says it") {
-                globalAccountDataStore.save(
-                    GlobalAccountDataEvent(pushRules(listOf(pushRuleEventMatchTriggeredDontNotify())))
-                )
-                checkNoNotification()
-            }
-        }
-    }
-    context(NotificationServiceImpl::getEventProperty.name) {
-        should("get property from path") {
-            val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b" to JsonPrimitive("value"))))) }
-            cut.getEventProperty(input, "a.b") shouldBe JsonPrimitive("value")
-        }
-        should("return null when property not found") {
-            val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b.c" to JsonPrimitive("value"))))) }
-            cut.getEventProperty(input, "a.b.c") shouldBe null
-        }
-        should("escape path") {
-            val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b.c" to JsonPrimitive("value"))))) }
-            cut.getEventProperty(input, "a.b\\.c") shouldBe JsonPrimitive("value")
-        }
     }
 }

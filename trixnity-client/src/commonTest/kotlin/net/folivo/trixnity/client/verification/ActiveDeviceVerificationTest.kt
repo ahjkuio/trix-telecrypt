@@ -1,20 +1,18 @@
 package net.folivo.trixnity.client.verification
 
-import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
-import net.folivo.trixnity.client.getInMemoryKeyStore
-import net.folivo.trixnity.client.mockMatrixClientServerApiClient
+import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.KeyTrustServiceMock
 import net.folivo.trixnity.client.mocks.OlmDecrypterMock
 import net.folivo.trixnity.client.mocks.OlmEncryptionServiceMock
-import net.folivo.trixnity.client.store.KeyStore
 import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClientImpl
 import net.folivo.trixnity.clientserverapi.client.startOnce
 import net.folivo.trixnity.clientserverapi.model.sync.Sync
@@ -38,65 +36,37 @@ import net.folivo.trixnity.crypto.olm.OlmEncryptionService.EncryptOlmError
 import net.folivo.trixnity.olm.OlmLibraryException
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
+import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
 
-class ActiveDeviceVerificationTest : ShouldSpec({
-    timeout = 30_000
+@OptIn(ExperimentalCoroutinesApi::class)
+class ActiveDeviceVerificationTest : Logged {
+    
+    private val alice = UserId("alice", "server")
+    private val aliceDevice = "AAAAAA"
+    private val bob = UserId("bob", "server")
+    private val bobDevice = "BBBBBB"
 
-    val alice = UserId("alice", "server")
-    val aliceDevice = "AAAAAA"
-    val bob = UserId("bob", "server")
-    val bobDevice = "BBBBBB"
+    private val testScope = TestScope()
+    
+    private val json = createMatrixEventJson()
+    
+    private val olmDecrypterMock = OlmDecrypterMock()
+    private val olmEncryptionServiceMock = OlmEncryptionServiceMock()
+    
+    private val keyStore = deferredLazy { testScope.getInMemoryKeyStore() }
 
-    lateinit var apiConfig: PortableMockEngineConfig
-    lateinit var api: MatrixClientServerApiClientImpl
-    val json = createMatrixEventJson()
-    lateinit var olmDecrypterMock: OlmDecrypterMock
-    lateinit var olmEncryptionServiceMock: OlmEncryptionServiceMock
-    lateinit var keyStore: KeyStore
-
-    lateinit var scope: CoroutineScope
-
-    lateinit var cut: ActiveDeviceVerificationImpl
-
-    beforeTest {
-        scope = CoroutineScope(Dispatchers.Default)
-        val (newApi, newApiConfig) = mockMatrixClientServerApiClient(json)
+    private val apiConfig: PortableMockEngineConfig
+    private val api: MatrixClientServerApiClientImpl
+    
+    init {
+        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient(json)
         apiConfig = newApiConfig
         api = newApi
-        olmDecrypterMock = OlmDecrypterMock()
-        olmEncryptionServiceMock = OlmEncryptionServiceMock()
-        keyStore = getInMemoryKeyStore(scope)
     }
 
-    afterTest {
-        scope.cancel()
-    }
-
-    fun createCut(timestamp: Instant = Clock.System.now()) {
-        cut = ActiveDeviceVerificationImpl(
-            request = VerificationRequestToDeviceEventContent(
-                bobDevice,
-                setOf(Sas),
-                timestamp.toEpochMilliseconds(),
-                "t"
-            ),
-            requestIsOurs = false,
-            ownUserId = alice,
-            ownDeviceId = aliceDevice,
-            theirUserId = bob,
-            theirDeviceId = bobDevice,
-            supportedMethods = setOf(Sas),
-            api = api,
-            olmDecrypter = olmDecrypterMock,
-            olmEncryptionService = olmEncryptionServiceMock,
-            keyTrust = KeyTrustServiceMock(),
-            keyStore = keyStore,
-            clock = Clock.System,
-        )
-    }
-
-    should("handle verification step") {
+    @Test
+    fun `handle verification step`() = testScope.runTest {
         val cancelEvent = VerificationCancelEventContent(User, "u", null, "t")
         apiConfig.endpoints {
             matrixJsonEndpoint(Sync()) {
@@ -106,13 +76,15 @@ class ActiveDeviceVerificationTest : ShouldSpec({
                 )
             }
         }
-        createCut()
+        val cut = createCut()
         cut.startLifecycle(this)
         api.sync.startOnce().getOrThrow()
         val result = cut.state.first { it is ActiveVerificationState.Cancel }
         result shouldBe ActiveVerificationState.Cancel(cancelEvent, false)
     }
-    should("handle cancel verification step before theirDeviceId is known") {
+    
+    @Test
+    fun `handle cancel verification step before theirDeviceId is known`() = testScope.runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -121,11 +93,11 @@ class ActiveDeviceVerificationTest : ShouldSpec({
                 sendToDeviceEvents = it.messages
             }
         }
-        cut = ActiveDeviceVerificationImpl(
+        val cut = ActiveDeviceVerificationImpl(
             request = VerificationRequestToDeviceEventContent(
                 bobDevice,
                 setOf(Sas),
-                Clock.System.now().toEpochMilliseconds(),
+                currentTime,
                 "t"
             ),
             requestIsOurs = false,
@@ -139,8 +111,8 @@ class ActiveDeviceVerificationTest : ShouldSpec({
             olmDecrypter = olmDecrypterMock,
             olmEncryptionService = olmEncryptionServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            keyStore = keyStore,
-            clock = Clock.System,
+            keyStore = keyStore.await(),
+            clock = TestClock(),
         )
         cut.startLifecycle(this)
         cut.cancel()
@@ -160,8 +132,10 @@ class ActiveDeviceVerificationTest : ShouldSpec({
             )
         )
     }
-    should("handle encrypted verification step") {
-        createCut()
+    
+    @Test
+    fun `handle encrypted verification step`() = testScope.runTest {
+        val cut = createCut()
         cut.startLifecycle(this)
         val cancelEvent = VerificationCancelEventContent(User, "u", null, "t")
         olmDecrypterMock.eventSubscribers.first().first()(
@@ -178,7 +152,9 @@ class ActiveDeviceVerificationTest : ShouldSpec({
         val result = cut.state.first { it is ActiveVerificationState.Cancel }
         result shouldBe ActiveVerificationState.Cancel(cancelEvent, false)
     }
-    should("send verification step and encrypt it") {
+    
+    @Test
+    fun `send verification step and encrypt it`() = testScope.runTest {
         val encrypted = OlmEncryptedToDeviceEventContent(
             ciphertext = mapOf(),
             senderKey = Curve25519KeyValue("key")
@@ -194,14 +170,16 @@ class ActiveDeviceVerificationTest : ShouldSpec({
             }
         }
 
-        createCut()
+        val cut = createCut()
         cut.startLifecycle(this)
         cut.cancel()
         olmEncryptionServiceMock.encryptOlmCalled shouldNotBe null
         cut.state.first { it is ActiveVerificationState.Cancel }
         sendToDeviceEvents shouldBe mapOf(bob to mapOf(bobDevice to encrypted))
     }
-    should("send verification step and use unencrypted when encrypt failed") {
+
+    @Test
+    fun `send verification step and use unencrypted when encrypt failed`() = testScope.runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -212,7 +190,7 @@ class ActiveDeviceVerificationTest : ShouldSpec({
         }
         olmEncryptionServiceMock.returnEncryptOlm =
             Result.failure(EncryptOlmError.OlmLibraryError(OlmLibraryException(message = "hu")))
-        createCut()
+        val cut = createCut()
         cut.startLifecycle(this)
         cut.cancel()
         sendToDeviceEvents shouldBe mapOf(
@@ -221,7 +199,9 @@ class ActiveDeviceVerificationTest : ShouldSpec({
             )
         )
     }
-    should("stop lifecycle, when cancelled") {
+
+    @Test
+    fun `stop lifecycle when cancelled`() = testScope.runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(Sync()) {
                 Sync.Response(
@@ -236,11 +216,13 @@ class ActiveDeviceVerificationTest : ShouldSpec({
                 )
             }
         }
-        createCut()
+        val cut = createCut()
         cut.startLifecycle(this)
         api.sync.startOnce().getOrThrow()
     }
-    should("stop lifecycle, when timed out") {
+
+    @Test
+    fun `stop lifecycle when timed out`() = testScope.runTest {
         val encrypted = OlmEncryptedToDeviceEventContent(
             ciphertext = mapOf(),
             senderKey = Curve25519KeyValue("key")
@@ -251,10 +233,12 @@ class ActiveDeviceVerificationTest : ShouldSpec({
                 SendToDevice("m.room.encrypted", "*"),
             ) { }
         }
-        createCut(Clock.System.now() - 9.9.minutes)
+        val cut = createCut(TestClock().now() - 9.9.minutes)
         cut.startLifecycle(this)
     }
-    should("cancel request from other devices") {
+    
+    @Test
+    fun `cancel request from other devices`() = testScope.runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         val readyEvent = VerificationReadyEventContent("ALICE_1", setOf(Sas), null, "t")
         apiConfig.endpoints {
@@ -277,11 +261,11 @@ class ActiveDeviceVerificationTest : ShouldSpec({
         }
         olmEncryptionServiceMock.returnEncryptOlm =
             Result.failure(EncryptOlmError.OlmLibraryError(OlmLibraryException(message = "hu")))
-        cut = ActiveDeviceVerificationImpl(
+        val cut = ActiveDeviceVerificationImpl(
             request = VerificationRequestToDeviceEventContent(
                 aliceDevice,
                 setOf(Sas),
-                Clock.System.now().toEpochMilliseconds(),
+                currentTime,
                 "t"
             ),
             requestIsOurs = false,
@@ -295,8 +279,8 @@ class ActiveDeviceVerificationTest : ShouldSpec({
             olmDecrypter = olmDecrypterMock,
             olmEncryptionService = olmEncryptionServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            keyStore = keyStore,
-            clock = Clock.System,
+            keyStore = keyStore.await(),
+            clock = TestClock(),
         )
         cut.startLifecycle(this)
         api.sync.startOnce().getOrThrow()
@@ -319,4 +303,26 @@ class ActiveDeviceVerificationTest : ShouldSpec({
             )
         )
     }
-})
+
+    private suspend fun TestScope.createCut(timestamp: Instant = TestClock().now()) : ActiveDeviceVerificationImpl =
+        ActiveDeviceVerificationImpl(
+            request = VerificationRequestToDeviceEventContent(
+                bobDevice,
+                setOf(Sas),
+                timestamp.toEpochMilliseconds(),
+                "t"
+            ),
+            requestIsOurs = false,
+            ownUserId = alice,
+            ownDeviceId = aliceDevice,
+            theirUserId = bob,
+            theirDeviceId = bobDevice,
+            supportedMethods = setOf(Sas),
+            api = api,
+            olmDecrypter = olmDecrypterMock,
+            olmEncryptionService = olmEncryptionServiceMock,
+            keyTrust = KeyTrustServiceMock(),
+            keyStore = keyStore.await(),
+            clock = TestClock(),
+        )
+}

@@ -20,7 +20,8 @@ kotlin {
                 api(libs.ktor.utils)
                 api(libs.kotlinx.coroutines.core)
                 api(libs.okio)
-                implementation(libs.oshai.logging)
+
+                implementation(projects.loggingUtils.loggingUtilsCommon)
             }
         }
         jsMain {
@@ -34,6 +35,7 @@ kotlin {
                 implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.kotest.assertions.core)
+                implementation(projects.loggingUtils.loggingUtilsTest)
             }
         }
         jvmTest {

@@ -6,7 +6,7 @@ import io.kotest.matchers.string.beBlank
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 
-class OlmSessionTest {
+class OlmSessionTest : Logged {
 
     @Test
     fun encryptWithOneTimeKey() = runTest {

@@ -35,11 +35,8 @@ kotlin {
                 implementation(libs.ktor.client.mock)
                 implementation(libs.kotest.assertions.core)
                 implementation(libs.kotlinx.coroutines.test)
-            }
-        }
-        jvmTest {
-            dependencies {
-                implementation(libs.logback.classic)
+
+                implementation(projects.loggingUtils.loggingUtilsTest)
             }
         }
     }

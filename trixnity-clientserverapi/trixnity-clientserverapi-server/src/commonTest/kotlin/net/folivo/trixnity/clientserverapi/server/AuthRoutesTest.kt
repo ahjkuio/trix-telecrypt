@@ -21,7 +21,7 @@ import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 
-class AuthRoutesTest {
+class AuthRoutesTest : Logged {
     private val json = createMatrixEventJson()
     private val mapping = createDefaultEventContentSerializerMappings()
 

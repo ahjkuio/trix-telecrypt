@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import net.folivo.trixnity.core.Logged
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.UserId
@@ -23,7 +24,7 @@ import net.folivo.trixnity.core.serialization.trimToFlatJson
 import kotlin.test.Test
 
 @OptIn(ExperimentalSerializationApi::class)
-class PersistentDataUnitSerializerTest {
+class PersistentDataUnitSerializerTest : Logged {
 
     private val jsonV1 = createMatrixDataUnitJson({ "1" })
     private val jsonV3 = createMatrixDataUnitJson({ "3" })

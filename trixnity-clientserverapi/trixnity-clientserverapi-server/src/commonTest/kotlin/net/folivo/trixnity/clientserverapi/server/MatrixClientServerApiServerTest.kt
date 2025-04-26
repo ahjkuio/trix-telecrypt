@@ -17,7 +17,7 @@ import net.folivo.trixnity.core.model.UserId
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 
-class MatrixClientServerApiServerTest {
+class MatrixClientServerApiServerTest : Logged {
     val appserviceApiHandlerMock = mock<AppserviceApiHandler>()
     val authenticationApiHandlerMock = mock<AuthenticationApiHandler>()
     val discoveryApiHandlerMock = mock<DiscoveryApiHandler>()

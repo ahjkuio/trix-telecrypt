@@ -48,7 +48,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SyncApiClientTest {
+class SyncApiClientTest : Logged {
     private val json = createMatrixEventJson()
 
     private val serverResponse1 = Response(

@@ -59,7 +59,7 @@ class TestApplicationServiceApiServerHandler : ApplicationServiceApiServerHandle
 
 }
 
-class MatrixApplicationServiceApiServerTest {
+class MatrixApplicationServiceApiServerTest : Logged {
 
     @Test
     fun `should authorize`() = testApplication {

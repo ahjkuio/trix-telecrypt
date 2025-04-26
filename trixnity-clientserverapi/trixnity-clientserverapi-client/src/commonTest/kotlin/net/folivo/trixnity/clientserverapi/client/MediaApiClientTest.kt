@@ -11,7 +11,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class MediaApiClientTest {
+class MediaApiClientTest : Logged {
     @Test
     fun shouldGetConfig() = runTest {
         val matrixRestClient = MatrixClientServerApiClientImpl(

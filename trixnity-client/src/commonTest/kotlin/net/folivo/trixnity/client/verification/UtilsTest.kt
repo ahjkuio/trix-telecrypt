@@ -1,68 +1,86 @@
 package net.folivo.trixnity.client.verification
 
-import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
-import kotlinx.datetime.Clock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.client.Logged
+import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.core.model.events.m.key.verification.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationCancelEventContent.Code
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import kotlin.test.Test
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
-class UtilsTest : ShouldSpec({
-    timeout = 30_000
+@OptIn(ExperimentalCoroutinesApi::class)
+class UtilsTest : Logged {
+    
+    private val testScope = TestScope().apply { 
+        advanceTimeBy(10.days)
+    }
+    private val clock = testScope.TestClock()
 
-    context("isVerificationRequestActive") {
-        should("return false, when older then 10 minutes") {
-            isVerificationRequestActive(
-                (Clock.System.now() - 11.minutes).toEpochMilliseconds(),
-                Clock.System
-            ) shouldBe false
-        }
-        should("return false, when older newer 10 minutes") {
-            isVerificationRequestActive(
-                (Clock.System.now() + 6.minutes).toEpochMilliseconds(),
-                Clock.System
-            ) shouldBe false
-        }
-        should("return false, when state is cancel") {
-            isVerificationRequestActive(
-                Clock.System.now().toEpochMilliseconds(),
-                Clock.System,
-                ActiveVerificationState.Cancel(VerificationCancelEventContent(Code.User, "", null, null), false)
-            ) shouldBe false
-        }
-        should("return false, when state is done") {
-            isVerificationRequestActive(
-                Clock.System.now().toEpochMilliseconds(),
-                Clock.System,
-                ActiveVerificationState.Done
-            ) shouldBe false
-        }
-        should("return true, when active") {
-            isVerificationRequestActive(
-                Clock.System.now().toEpochMilliseconds(),
-                Clock.System,
-                ActiveVerificationState.Ready("", setOf(), null, "t") {}
-            ) shouldBe true
-        }
+    @Test
+    fun `isVerificationRequestActive » return false when older then 10 minutes`() = runTest {
+        isVerificationRequestActive(
+            (clock.now() - 11.minutes).toEpochMilliseconds(),
+            clock
+        ) shouldBe false
     }
-    context(::createSasCommitment.name) {
-        should("create sas commitment") {
-            createSasCommitment(
-                "publicKey",
-                VerificationStartEventContent.SasStartEventContent(
-                    "AAAAAA",
-                    hashes = setOf(SasHash.Sha256),
-                    keyAgreementProtocols = setOf(SasKeyAgreementProtocol.Curve25519HkdfSha256),
-                    messageAuthenticationCodes = setOf(
-                        SasMessageAuthenticationCode.HkdfHmacSha256,
-                    ),
-                    shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                    transactionId = "transaction",
-                    relatesTo = null
+
+    @Test
+    fun `isVerificationRequestActive » return false when older newer 10 minutes`() = runTest {
+        isVerificationRequestActive(
+            (clock.now() + 6.minutes).toEpochMilliseconds(),
+            clock
+        ) shouldBe false
+    }
+
+    @Test
+    fun `isVerificationRequestActive » return false when state is cancel`() = runTest {
+        isVerificationRequestActive(
+            clock.now().toEpochMilliseconds(),
+            clock,
+            ActiveVerificationState.Cancel(VerificationCancelEventContent(Code.User, "", null, null), false)
+        ) shouldBe false
+    }
+
+    @Test
+    fun `isVerificationRequestActive » return false when state is done`() = runTest {
+        isVerificationRequestActive(
+            clock.now().toEpochMilliseconds(),
+            clock,
+            ActiveVerificationState.Done
+        ) shouldBe false
+    }
+
+    @Test
+    fun `isVerificationRequestActive » return true when active`() = runTest {
+        isVerificationRequestActive(
+            clock.now().toEpochMilliseconds(),
+            clock,
+            ActiveVerificationState.Ready("", setOf(), null, "t") {}
+        ) shouldBe true
+    }
+
+    @Test
+    fun `createSasCommitment » create sas commitment`() = runTest {
+        createSasCommitment(
+            "publicKey",
+            VerificationStartEventContent.SasStartEventContent(
+                "AAAAAA",
+                hashes = setOf(SasHash.Sha256),
+                keyAgreementProtocols = setOf(SasKeyAgreementProtocol.Curve25519HkdfSha256),
+                messageAuthenticationCodes = setOf(
+                    SasMessageAuthenticationCode.HkdfHmacSha256,
                 ),
-                createMatrixEventJson()
-            ) shouldBe "+w/v2hp3vXNFmn3RKqUKzq/BzSRwE8WzX5fNC83LFLE"
-        }
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                transactionId = "transaction",
+                relatesTo = null
+            ),
+            createMatrixEventJson()
+        ) shouldBe "+w/v2hp3vXNFmn3RKqUKzq/BzSRwE8WzX5fNC83LFLE"
     }
-})
+}

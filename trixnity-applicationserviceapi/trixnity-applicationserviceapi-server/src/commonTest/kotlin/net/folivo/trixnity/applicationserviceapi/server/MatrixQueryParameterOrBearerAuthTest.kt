@@ -34,7 +34,7 @@ private fun Application.testAppMatrixQueryParameterAuth() {
     }
 }
 
-class MatrixQueryParameterOrBearerAuthTest {
+class MatrixQueryParameterOrBearerAuthTest : Logged {
 
     @Test
     fun `should forbid missing query or auth token`() = testApplication {

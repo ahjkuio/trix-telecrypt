@@ -44,7 +44,7 @@ kotlin {
 
         commonMain.dependencies {
             implementation(kotlin("test"))
-            implementation(projects.loggingUtils.loggingUtilsCommon)
+            api(projects.loggingUtils.loggingUtilsCommon)
         }
 
         logbackMain.dependencies {

@@ -22,7 +22,7 @@ import net.folivo.trixnity.core.serialization.createDefaultEventContentSerialize
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import kotlin.test.Test
 
-class MatrixUIAEndpointRouteTest {
+class MatrixUIAEndpointRouteTest : Logged {
     private val json = createMatrixEventJson()
     private val mapping = createDefaultEventContentSerializerMappings()
 

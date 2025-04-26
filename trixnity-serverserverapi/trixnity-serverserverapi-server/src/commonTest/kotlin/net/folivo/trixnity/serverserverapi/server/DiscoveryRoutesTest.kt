@@ -23,7 +23,7 @@ import net.folivo.trixnity.serverserverapi.model.discovery.*
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 
-class DiscoveryRoutesTest {
+class DiscoveryRoutesTest : Logged {
     private val json = createMatrixDataUnitJson({ "3" })
     private val mapping = createDefaultEventContentSerializerMappings()
 

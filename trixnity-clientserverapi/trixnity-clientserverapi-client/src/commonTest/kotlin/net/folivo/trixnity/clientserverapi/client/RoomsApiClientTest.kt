@@ -34,7 +34,7 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 @OptIn(ExperimentalSerializationApi::class)
-class RoomsApiClientTest {
+class RoomsApiClientTest : Logged {
 
     private val json = createMatrixEventJson()
 

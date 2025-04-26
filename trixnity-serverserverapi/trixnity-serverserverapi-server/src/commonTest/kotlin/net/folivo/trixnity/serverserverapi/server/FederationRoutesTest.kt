@@ -43,7 +43,7 @@ import net.folivo.trixnity.serverserverapi.model.federation.ThumbnailResizingMet
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 
-class FederationRoutesTest {
+class FederationRoutesTest : Logged {
     private val json = createMatrixEventAndDataUnitJson({ "3" })
     private val mapping = createDefaultEventContentSerializerMappings()
 

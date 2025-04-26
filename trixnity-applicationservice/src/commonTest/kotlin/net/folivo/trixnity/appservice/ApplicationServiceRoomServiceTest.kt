@@ -17,7 +17,7 @@ import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import net.folivo.trixnity.testutils.scopedMockEngineWithEndpoints
 import kotlin.test.Test
 
-class ApplicationServiceRoomServiceTest {
+class ApplicationServiceRoomServiceTest : Logged {
 
     private val json = createMatrixEventJson()
     private val mappings = createDefaultEventContentSerializerMappings()

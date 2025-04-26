@@ -1,9 +1,11 @@
 package net.folivo.trixnity.appservice
 
+import io.github.oshai.kotlinlogging.Level
 import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClientImpl
 import net.folivo.trixnity.core.model.RoomAliasId
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.UserId
+import net.folivo.trixnity.loggingutils.test.Logged as TestLogged
 
 class TestApplicationServiceRoomService(override val matrixClientServerApiClient: MatrixClientServerApiClientImpl) :
     ApplicationServiceRoomService {
@@ -73,4 +75,11 @@ class TestApplicationServiceEventTxnService :
         onEventTnxProcessed.getOrThrow()
     }
 
+}
+
+interface Logged : TestLogged {
+    override val packageLogLevels: Map<String, Level>
+        get() = mapOf(
+            "net.folivo.trixnity" to Level.TRACE
+        )
 }

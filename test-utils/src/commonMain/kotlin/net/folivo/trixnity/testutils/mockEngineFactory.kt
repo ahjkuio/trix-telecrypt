@@ -4,10 +4,12 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.engine.*
 import io.ktor.client.engine.mock.*
 import io.ktor.client.request.*
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.job
 import kotlinx.serialization.json.Json
 import net.folivo.trixnity.core.serialization.events.EventContentSerializerMappings
+import kotlin.coroutines.ContinuationInterceptor
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.testutils.MockEngineFactory")
 
@@ -16,6 +18,7 @@ fun CoroutineScope.scopedMockEngine(
     configure: MockEngineConfig.() -> Unit = {}
 ): HttpClientEngine =
     MockEngine.create {
+        dispatcher = coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
         configure()
         if (withDefaultResponse)
             defaultMockEngineHandler()

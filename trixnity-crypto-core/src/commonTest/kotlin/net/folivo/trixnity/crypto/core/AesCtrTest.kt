@@ -13,7 +13,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 
 @OptIn(ExperimentalStdlibApi::class)
-class AesCtrTest {
+class AesCtrTest : Logged {
     private val key = ByteArray(32) { (it + 1).toByte() }
     private val nonce = ByteArray(8) { (it + 1).toByte() }
     private val initialisationVector = nonce + ByteArray(7) + ByteArray(1) { (0xff).toByte() }

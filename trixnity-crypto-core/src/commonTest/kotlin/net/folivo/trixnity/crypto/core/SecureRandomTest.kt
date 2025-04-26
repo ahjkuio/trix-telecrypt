@@ -6,7 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class SecureRandomTest {
+class SecureRandomTest : Logged {
     @Test
     fun shouldCreateDifferentInts() {
         SecureRandom.nextInt() shouldNotBe SecureRandom.nextInt()

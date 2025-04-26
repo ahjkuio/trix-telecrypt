@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.*
+import net.folivo.trixnity.core.Logged
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.RoomAliasId
 import net.folivo.trixnity.core.model.RoomId
@@ -26,7 +27,7 @@ import net.folivo.trixnity.core.serialization.trimToFlatJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class ClientEventSerializerTest {
+class ClientEventSerializerTest : Logged {
 
     private val json = createMatrixEventJson()
 

@@ -1,20 +1,20 @@
 package net.folivo.trixnity.client.verification
 
 import io.kotest.assertions.assertSoftly
-import io.kotest.assertions.nondeterministic.eventually
-import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.maps.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.datetime.Clock
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.Instant
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.*
 import net.folivo.trixnity.client.store.*
@@ -60,60 +60,706 @@ import net.folivo.trixnity.crypto.olm.OlmEncryptionService
 import net.folivo.trixnity.olm.OlmLibraryException
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
+import kotlin.test.Test
 import kotlin.test.assertNotNull
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(ExperimentalCoroutinesApi::class)
+class VerificationServiceTest : Logged {
 
-class VerificationServiceTest : ShouldSpec(body)
+    private val aliceUserId = UserId("alice", "server")
+    private val aliceDeviceId = "AAAAAA"
+    private val bobUserId = UserId("bob", "server")
+    private val bobDeviceId = "BBBBBB"
+    private val eventId = EventId("$1event")
+    private val roomId = RoomId("room", "server")
 
-private val body: ShouldSpec.() -> Unit = {
+    private val json = createMatrixEventJson()
+    private val currentSyncState = MutableStateFlow(SyncState.STOPPED)
+    private val olmDecrypterMock = OlmDecrypterMock()
+    private val olmEncryptionServiceMock = OlmEncryptionServiceMock()
+    private val syncBatchTokenStore = SyncBatchTokenStore.inMemory()
+    private val roomServiceMock = RoomServiceMock()
+    private val keyServiceMock = KeyServiceMock()
+    private val keyTrustServiceMock = KeyTrustServiceMock()
+    private val keySecretServiceMock = KeySecretServiceMock()
 
-    timeout = 30_000
-    val aliceUserId = UserId("alice", "server")
-    val aliceDeviceId = "AAAAAA"
-    val bobUserId = UserId("bob", "server")
-    val bobDeviceId = "BBBBBB"
-    val eventId = EventId("$1event")
-    val roomId = RoomId("room", "server")
-    lateinit var apiConfig: PortableMockEngineConfig
-    lateinit var syncBatchTokenStore: SyncBatchTokenStore
-    lateinit var api: MatrixClientServerApiClientImpl
-    lateinit var scope: CoroutineScope
-    lateinit var keyStore: KeyStore
-    lateinit var globalAccountDataStore: GlobalAccountDataStore
-    lateinit var olmDecrypterMock: OlmDecrypterMock
-    lateinit var olmEncryptionServiceMock: OlmEncryptionServiceMock
-    lateinit var roomServiceMock: RoomServiceMock
-    lateinit var keyServiceMock: KeyServiceMock
-    lateinit var keyTrustServiceMock: KeyTrustServiceMock
-    lateinit var keySecretServiceMock: KeySecretServiceMock
-    val json = createMatrixEventJson()
-    val currentSyncState = MutableStateFlow(SyncState.STOPPED)
+    private val testScope = TestScope()
 
-    lateinit var cut: VerificationServiceImpl
+    private val keyStore = deferredLazy { testScope.getInMemoryKeyStore() }
+    private val globalAccountDataStore = deferredLazy { testScope.getInMemoryGlobalAccountDataStore() }
 
-    beforeTest {
-        scope = CoroutineScope(Dispatchers.Default)
-        keyStore = getInMemoryKeyStore(scope)
-        globalAccountDataStore = getInMemoryGlobalAccountDataStore(scope)
-        olmDecrypterMock = OlmDecrypterMock()
-        olmEncryptionServiceMock = OlmEncryptionServiceMock()
-        roomServiceMock = RoomServiceMock()
-        keyServiceMock = KeyServiceMock()
-        keyTrustServiceMock = KeyTrustServiceMock()
-        keySecretServiceMock = KeySecretServiceMock()
-        syncBatchTokenStore = SyncBatchTokenStore.inMemory()
-        val (newApi, newApiConfig) = mockMatrixClientServerApiClient(
+    private val apiConfig: PortableMockEngineConfig
+    private val api: MatrixClientServerApiClientImpl
+
+    init {
+        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient(
             json = json,
             syncBatchTokenStore = syncBatchTokenStore,
         )
+
         apiConfig = newApiConfig
         api = newApi
-        cut = VerificationServiceImpl(
+    }
+
+    @Test
+    fun `init » handleVerificationRequestEvents » ignore request that is timed out`() = runTestWithCut { cut ->
+        val request = VerificationRequestToDeviceEventContent(bobDeviceId, setOf(Sas), 1111, "transaction1")
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync()) {
+                Sync.Response(
+                    nextBatch = "nextBatch",
+                    toDevice = Sync.Response.ToDevice(listOf(ToDeviceEvent(request, bobUserId)))
+                )
+            }
+        }
+        api.sync.startOnce().getOrThrow()
+
+        val activeDeviceVerifications = cut.activeDeviceVerification.value
+        activeDeviceVerifications shouldBe null
+    }
+
+    @Test
+    fun `init » handleVerificationRequestEvents » add device verification`() = runTestWithCut { cut ->
+        val request = VerificationRequestToDeviceEventContent(
+            bobDeviceId,
+            setOf(Sas),
+            currentTime,
+            "transaction1"
+        )
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync()) {
+                Sync.Response(
+                    nextBatch = "nextBatch",
+                    toDevice = Sync.Response.ToDevice(listOf(ToDeviceEvent(request, bobUserId)))
+                )
+            }
+        }
+        api.sync.startOnce().getOrThrow()
+        val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
+        require(activeDeviceVerification != null)
+        activeDeviceVerification.state.value.shouldBeInstanceOf<TheirRequest>()
+    }
+
+    @Test
+    fun `init » handleVerificationRequestEvents » cancel second verification request`() = runTestWithCut { cut ->
+        val request1 = VerificationRequestToDeviceEventContent(
+            bobDeviceId,
+            setOf(Sas),
+            currentTime,
+            "transaction1"
+        )
+        val request2 = VerificationRequestToDeviceEventContent(
+            aliceDeviceId,
+            setOf(Sas),
+            currentTime,
+            "transaction2"
+        )
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync()) {
+                Sync.Response(
+                    nextBatch = "nextBatch",
+                    toDevice = Sync.Response.ToDevice(
+                        listOf(
+                            ToDeviceEvent(request1, bobUserId),
+                            ToDeviceEvent(request2, aliceUserId)
+                        )
+                    )
+                )
+            }
+            matrixJsonEndpoint(SendToDevice("m.key.verification.cancel", "*")) {
+            }
+        }
+        api.sync.startOnce().getOrThrow()
+
+        val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
+        require(activeDeviceVerification != null)
+        activeDeviceVerification.theirDeviceId shouldBe bobDeviceId
+
+        delay(1.seconds)
+
+        olmEncryptionServiceMock.encryptOlmCalled shouldBe Triple(
+            VerificationCancelEventContent(Code.User, "user cancelled verification", null, "transaction2"),
+            aliceUserId,
+            aliceDeviceId
+        )
+    }
+
+    @Test
+    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » ignore request that is timed out`() = runTestWithCut { cut ->
+        val request = VerificationRequestToDeviceEventContent(bobDeviceId, setOf(Sas), 1111, "transaction1")
+        olmDecrypterMock.eventSubscribers.first().first()(
+            DecryptedOlmEventContainer(
+                ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
+                DecryptedOlmEvent(request, bobUserId, keysOf(), aliceUserId, keysOf())
+            )
+        )
+        cut.activeDeviceVerification.value shouldBe null
+    }
+
+    @Test
+    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » add device verification`() = runTestWithCut { cut ->
+        val request = VerificationRequestToDeviceEventContent(
+            bobDeviceId,
+            setOf(Sas),
+            currentTime,
+            "transaction1"
+        )
+        olmDecrypterMock.eventSubscribers.first().first()(
+            DecryptedOlmEventContainer(
+                ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
+                DecryptedOlmEvent(request, bobUserId, keysOf(), aliceUserId, keysOf())
+            )
+        )
+        val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
+        require(activeDeviceVerification != null)
+        activeDeviceVerification.state.value.shouldBeInstanceOf<TheirRequest>()
+    }
+
+    @Test
+    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » cancel second device verification`() = runTestWithCut { cut ->
+        apiConfig.endpoints {
+            matrixJsonEndpoint(SendToDevice("m.key.verification.cancel", "*")) {
+            }
+        }
+
+        val request1 = VerificationRequestToDeviceEventContent(
+            bobDeviceId,
+            setOf(Sas),
+            currentTime,
+            "transaction1"
+        )
+        val request2 = VerificationRequestToDeviceEventContent(
+            aliceDeviceId,
+            setOf(Sas),
+            currentTime,
+            "transaction2"
+        )
+        olmDecrypterMock.eventSubscribers.first().first()(
+            DecryptedOlmEventContainer(
+                ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
+                DecryptedOlmEvent(request1, bobUserId, keysOf(), aliceUserId, keysOf())
+            )
+        )
+        olmDecrypterMock.eventSubscribers.first().first()(
+            DecryptedOlmEventContainer(
+                ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
+                DecryptedOlmEvent(request2, aliceUserId, keysOf(), aliceUserId, keysOf())
+            )
+        )
+        val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
+        require(activeDeviceVerification != null)
+        activeDeviceVerification.theirDeviceId shouldBe bobDeviceId
+        eventually(1.seconds) {
+            olmEncryptionServiceMock.encryptOlmCalled shouldBe Triple(
+                VerificationCancelEventContent(
+                    Code.User,
+                    "already have an active device verification",
+                    null,
+                    "transaction2"
+                ),
+                aliceUserId,
+                aliceDeviceId
+            )
+        }
+    }
+
+    @Test
+    fun `init » startLifecycleOfActiveVerifications » start all lifecycles of device verifications`() = runTestWithCut { cut ->
+        val request = VerificationRequestToDeviceEventContent(
+            bobDeviceId,
+            setOf(Sas),
+            currentTime,
+            "transaction"
+        )
+        syncBatchTokenStore.setSyncBatchToken("token1")
+        apiConfig.endpoints {
+            matrixJsonEndpoint(Sync(since = "token1")) {
+                Sync.Response(
+                    nextBatch = "nextBatch1",
+                    toDevice = Sync.Response.ToDevice(listOf(ToDeviceEvent(request, bobUserId)))
+                )
+            }
+            matrixJsonEndpoint(Sync(since = "nextBatch1")) {
+                Sync.Response(
+                    nextBatch = "nextBatch2",
+                    toDevice = Sync.Response.ToDevice(
+                        listOf(
+                            ToDeviceEvent(
+                                VerificationCancelEventContent(Code.User, "user", null, "transaction"),
+                                bobUserId
+                            )
+                        )
+                    )
+                )
+            }
+        }
+        api.sync.startOnce().getOrThrow()
+        val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
+        require(activeDeviceVerification != null)
+        api.sync.startOnce().getOrThrow()
+        activeDeviceVerification.state.first { it is Cancel } shouldBe Cancel(
+            VerificationCancelEventContent(Code.User, "user", null, "transaction"),
+            false
+        )
+        cut.activeDeviceVerification.first { it == null } shouldBe null
+    }
+
+    @Test
+    fun `init » startLifecycleOfActiveVerifications » start all lifecycles of user verifications`() = runTestWithCut { cut ->
+        val nextEventId = EventId("$1nextEventId")
+        apiConfig.endpoints {
+            matrixJsonEndpoint(
+                SendMessageEvent(roomId, "m.room.message", "transaction1"),
+            ) {
+                SendEventResponse(EventId("$24event"))
+            }
+        }
+        val timelineEvent = TimelineEvent(
+            event = MessageEvent(
+                VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
+                eventId,
+                bobUserId,
+                roomId,
+                currentTime
+            ),
+            previousEventId = null,
+            nextEventId = nextEventId,
+            gap = null
+        )
+        roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
+        roomServiceMock.returnGetTimelineEvents = flowOf(
+            MutableStateFlow(
+                TimelineEvent(
+                    event = MessageEvent(
+                        VerificationCancelEventContent(
+                            Code.User, "user",
+                            transactionId = null,
+                            relatesTo = RelatesTo.Reference(eventId)
+                        ),
+                        nextEventId,
+                        bobUserId,
+                        roomId,
+                        currentTime
+                    ),
+                    previousEventId = null,
+                    nextEventId = nextEventId,
+                    gap = null
+                )
+            )
+        )
+        val result = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)?.state
+        assertNotNull(result)
+        result.first { it is Cancel } shouldBe Cancel(
+            VerificationCancelEventContent(Code.User, "user", RelatesTo.Reference(eventId), null),
+            false
+        )
+    }
+
+
+    @Test
+    fun `createDeviceVerificationRequest » send request to device and save locally`() = runTestWithCut { cut ->
+        var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
+        apiConfig.endpoints {
+            matrixJsonEndpoint(
+                SendToDevice("m.key.verification.request", "*"),
+            ) {
+                sendToDeviceEvents = it.messages
+            }
+        }
+        olmEncryptionServiceMock.returnEncryptOlm =
+            Result.failure(OlmEncryptionService.EncryptOlmError.OlmLibraryError(OlmLibraryException("dino")))
+        val createdVerification = cut.createDeviceVerificationRequest(bobUserId, setOf(bobDeviceId)).getOrThrow()
+        val activeDeviceVerification = cut.activeDeviceVerification.filterNotNull().first()
+        createdVerification shouldBe activeDeviceVerification
+        assertSoftly(sendToDeviceEvents) {
+            this?.shouldHaveSize(1)
+            this?.get(bobUserId)?.get(bobDeviceId)
+                ?.shouldBeInstanceOf<VerificationRequestToDeviceEventContent>()?.fromDevice shouldBe aliceDeviceId
+        }
+    }
+
+    @Test
+    fun `createUserVerificationRequest » no direct room with user exists » create room and send request into it`() = runTestWithCut { cut ->
+        var createRoomCalled = false
+        apiConfig.endpoints {
+            matrixJsonEndpoint(CreateRoom()) {
+                createRoomCalled = true
+                it.invite shouldBe setOf(bobUserId)
+                it.isDirect shouldBe true
+                CreateRoom.Response(roomId)
+            }
+        }
+        val result = async { cut.createUserVerificationRequest(bobUserId).getOrThrow() }
+        val message = roomServiceMock.sentMessages.first { it.isNotEmpty() }.first().second
+        roomServiceMock.outbox.value =
+            listOf(
+                flowOf(
+                    RoomOutboxMessage(
+                        transactionId = "1",
+                        roomId = roomId,
+                        content = message,
+                        eventId = EventId("bla"),
+                        createdAt = Instant.fromEpochMilliseconds(currentTime),
+                    )
+                )
+            )
+
+        result.await()
+        createRoomCalled shouldBe true
+    }
+
+    @Test
+    fun `createUserVerificationRequest » direct room with user exists » send request to existing room`() = runTestWithCut { cut ->
+        val globalAccountDataStore = globalAccountDataStore.await()
+        
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(DirectEventContent(mapOf(bobUserId to setOf(roomId))))
+        )
+        val result = async { cut.createUserVerificationRequest(bobUserId).getOrThrow() }
+        val message = roomServiceMock.sentMessages.first { it.isNotEmpty() }.first().second
+        roomServiceMock.outbox.value =
+            listOf(
+                flowOf(
+                    RoomOutboxMessage(
+                        transactionId = "1",
+                        roomId = roomId,
+                        content = message,
+                        eventId = EventId("bla"),
+                        createdAt = Instant.fromEpochMilliseconds(currentTime),
+                    )
+                )
+            )
+        result.await()
+    }
+
+    @Test
+    fun `return PreconditionsNotMet when initial sync is still running`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+        currentSyncState.value = SyncState.INITIAL_SYNC
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                )
+            )
+        }
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf()
+        }
+        val result = cut.getSelfVerificationMethods()
+        result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.SyncNotRunning))
+    }
+
+    @Test
+    fun `return PreconditionsNotMet when device keys not fetched yet`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf()
+        }
+        val result = cut.getSelfVerificationMethods()
+        result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.DeviceKeysNotFetchedYet))
+    }
+
+    @Test
+    fun `return PreconditionsNotMet when cross signing keys not fetched yet`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                )
+            )
+        }
+        val result = cut.getSelfVerificationMethods()
+        result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.CrossSigningKeysNotFetchedYet))
+    }
+
+    @Test
+    fun `return NoCrossSigningEnabled when cross signing keys are fetched but empty`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                )
+            )
+        }
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf()
+        }
+        val result = cut.getSelfVerificationMethods()
+        result.first() shouldBe SelfVerificationMethods.NoCrossSigningEnabled
+    }
+
+    @Test
+    fun `return AlreadyCrossSigned when already cross signed`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.CrossSigned(true)
+                )
+            )
+        }
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.Valid(true)
+                )
+            )
+        }
+        cut.getSelfVerificationMethods().first() shouldBe SelfVerificationMethods.AlreadyCrossSigned
+    }
+
+    @Test
+    fun `add CrossSignedDeviceVerification`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+        apiConfig.endpoints {
+            matrixJsonEndpoint(SendToDevice("m.key.verification.request", "*")) {
+            }
+        }
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.Valid(true)
+                )
+            )
+        }
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                ),
+                "DEV2" to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, "DEV2", setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.CrossSigned(false)
+                ),
+                "DEV3" to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, "DEV3", setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.Valid(false)
+                )
+            )
+        }
+        val result = cut.getSelfVerificationMethods().first()
+            .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods
+        result.size shouldBe 1
+        val firstResult = result.first()
+        firstResult.shouldBeInstanceOf<CrossSignedDeviceVerification>()
+        firstResult.createDeviceVerification().getOrThrow().shouldBeInstanceOf<ActiveDeviceVerification>()
+    }
+
+    @Test
+    fun `don't add CrossSignedDeviceVerification when there are no cross signed devices`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.Valid(true)
+                )
+            )
+        }
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                )
+            )
+        }
+        cut.getSelfVerificationMethods().first()
+            .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>()
+            .methods.size shouldBe 0
+    }
+
+    @Test
+    fun `add AesHmacSha2RecoveryKeyWithPbkdf2Passphrase`() = runGetSelfVerificationMethodsTest { globalAccountDataStore, keyStore, cut ->
+        val defaultKey = SecretKeyEventContent.AesHmacSha2Key(
+            name = "default key",
+            passphrase = null,
+        )
+        globalAccountDataStore.save(GlobalAccountDataEvent(DefaultSecretKeyEventContent("KEY")))
+        globalAccountDataStore.save(GlobalAccountDataEvent(defaultKey, "KEY"))
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.Valid(true)
+                )
+            )
+        }
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                )
+            )
+        }
+        cut.getSelfVerificationMethods().first()
+            .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods shouldBe setOf(
+            AesHmacSha2RecoveryKey(keySecretServiceMock, keyTrustServiceMock, "KEY", defaultKey)
+        )
+    }
+
+    @Test
+    fun `add AesHmacSha2RecoveryKey`() = runGetSelfVerificationMethodsTest { globalAccountDataStore, keyStore, cut ->
+        val defaultKey = SecretKeyEventContent.AesHmacSha2Key(
+            name = "default key",
+            passphrase = SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2("salt", 10_000),
+        )
+        globalAccountDataStore.save(GlobalAccountDataEvent(DefaultSecretKeyEventContent("KEY")))
+        globalAccountDataStore.save(GlobalAccountDataEvent(defaultKey, "KEY"))
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.Valid(true)
+                )
+            )
+        }
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                )
+            )
+        }
+        cut.getSelfVerificationMethods().first()
+            .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods shouldBe setOf(
+            AesHmacSha2RecoveryKey(keySecretServiceMock, keyTrustServiceMock, "KEY", defaultKey),
+            AesHmacSha2RecoveryKeyWithPbkdf2Passphrase(keySecretServiceMock, keyTrustServiceMock, "KEY", defaultKey)
+        )
+    }
+
+    // TODO enable this on Js
+    @Test
+    fun `honor data class equality`() = runGetSelfVerificationMethodsTest { globalAccountDataStore, keyStore, cut ->
+        globalAccountDataStore.save(GlobalAccountDataEvent(DefaultSecretKeyEventContent("KEY")))
+        globalAccountDataStore.save(GlobalAccountDataEvent(SecretKeyEventContent.AesHmacSha2Key(
+            name = "default key",
+            passphrase = SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2("salt", 10_000),
+        ), "KEY"))
+
+        keyStore.updateCrossSigningKeys(aliceUserId) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.Valid(true)
+                )
+            )
+        }
+        keyStore.updateDeviceKeys(aliceUserId) {
+            mapOf(
+                aliceDeviceId to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.NotCrossSigned
+                ),
+                "DEV2" to StoredDeviceKeys(
+                    Signed(DeviceKeys(aliceUserId, "DEV2", setOf(), keysOf()), null),
+                    KeySignatureTrustLevel.CrossSigned(false)
+                ),
+            )
+        }
+
+        val methods1 = cut.getSelfVerificationMethods().first()
+            .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods
+        val methods2 = cut.getSelfVerificationMethods().first()
+            .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods
+
+        methods1.size shouldBe 3
+        methods1 shouldBe methods2
+    }
+
+    @Test
+    fun `getActiveUserVerification » skip timed out verifications`() = runTestWithCut { cut ->
+        val timelineEvent = TimelineEvent(
+            event = MessageEvent(
+                VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
+                eventId,
+                bobUserId,
+                roomId,
+                1234
+            ),
+            previousEventId = null,
+            nextEventId = null,
+            gap = null
+        )
+        roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
+        val result = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
+        result shouldBe null
+    }
+
+    @Test
+    fun `getActiveUserVerification » return cached verification`() = runTestWithCut { cut ->
+        val timelineEvent = TimelineEvent(
+            event = MessageEvent(
+                VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
+                eventId,
+                bobUserId,
+                roomId,
+                currentTime,
+            ),
+            previousEventId = null,
+            nextEventId = null,
+            gap = null
+        )
+        roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
+        val result1 = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
+        assertNotNull(result1)
+        val result2 = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
+        result2 shouldBe result1
+    }
+
+    @Test
+    fun `getActiveUserVerification » create verification from event`() = runTestWithCut { cut ->
+        val timelineEvent = TimelineEvent(
+            event = MessageEvent(
+                VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
+                eventId,
+                bobUserId,
+                roomId,
+                currentTime,
+            ),
+            previousEventId = null,
+            nextEventId = null,
+            gap = null
+        )
+        roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
+        val result = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
+        val state = result?.state
+        assertNotNull(state)
+        state.value.shouldBeInstanceOf<TheirRequest>()
+    }
+
+    @Test
+    fun `getActiveUserVerification » not create verification from own request event`() = runTestWithCut { cut ->
+        val timelineEvent = TimelineEvent(
+            event = MessageEvent(
+                VerificationRequest(aliceDeviceId, bobUserId, setOf(Sas)),
+                eventId,
+                aliceUserId,
+                roomId,
+                currentTime,
+            ),
+            previousEventId = null,
+            nextEventId = null,
+            gap = null
+        )
+        roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
+        cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId) shouldBe null
+    }
+
+
+    private suspend fun createCut() =
+        VerificationServiceImpl(
             userInfo = UserInfo(aliceUserId, aliceDeviceId, Key.Ed25519Key(null, ""), Curve25519Key(null, "")),
             api = api,
-            keyStore = keyStore,
-            globalAccountDataStore = globalAccountDataStore,
+            keyStore = keyStore.await(),
+            globalAccountDataStore = globalAccountDataStore.await(),
             olmDecrypter = olmDecrypterMock,
             olmEncryptionService = olmEncryptionServiceMock,
             roomService = roomServiceMock,
@@ -121,632 +767,24 @@ private val body: ShouldSpec.() -> Unit = {
             keyTrustService = keyTrustServiceMock,
             keySecretService = keySecretServiceMock,
             currentSyncState = CurrentSyncState(currentSyncState),
-            clock = Clock.System,
-        )
-        cut.startInCoroutineScope(scope)
-    }
-    afterTest {
-        scope.cancel()
+            clock = testScope.TestClock(),
+        ).apply {
+            startInCoroutineScope(testScope.backgroundScope)
+        }
+
+    private fun runTestWithCut(block: suspend TestScope.(cut: VerificationServiceImpl) -> Unit) = testScope.runTest {
+        delay(10.days) // advance time so that we can create timed out requests
+        block(createCut())
     }
 
-    context("init") {
-        context("handleVerificationRequestEvents") {
-            should("ignore request, that is timed out") {
-                val request = VerificationRequestToDeviceEventContent(bobDeviceId, setOf(Sas), 1111, "transaction1")
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync()) {
-                        Sync.Response(
-                            nextBatch = "nextBatch",
-                            toDevice = Sync.Response.ToDevice(listOf(ToDeviceEvent(request, bobUserId)))
-                        )
-                    }
-                }
-                api.sync.startOnce().getOrThrow()
 
-                val activeDeviceVerifications = cut.activeDeviceVerification.value
-                activeDeviceVerifications shouldBe null
-            }
-            should("add device verification") {
-                val request = VerificationRequestToDeviceEventContent(
-                    bobDeviceId,
-                    setOf(Sas),
-                    Clock.System.now().toEpochMilliseconds(),
-                    "transaction1"
-                )
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync()) {
-                        Sync.Response(
-                            nextBatch = "nextBatch",
-                            toDevice = Sync.Response.ToDevice(listOf(ToDeviceEvent(request, bobUserId)))
-                        )
-                    }
-                }
-                api.sync.startOnce().getOrThrow()
-                val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
-                require(activeDeviceVerification != null)
-                activeDeviceVerification.state.value.shouldBeInstanceOf<TheirRequest>()
-            }
-            should("cancel second verification request") {
-                val request1 = VerificationRequestToDeviceEventContent(
-                    bobDeviceId,
-                    setOf(Sas),
-                    Clock.System.now().toEpochMilliseconds(),
-                    "transaction1"
-                )
-                val request2 = VerificationRequestToDeviceEventContent(
-                    aliceDeviceId,
-                    setOf(Sas),
-                    Clock.System.now().toEpochMilliseconds(),
-                    "transaction2"
-                )
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync()) {
-                        Sync.Response(
-                            nextBatch = "nextBatch",
-                            toDevice = Sync.Response.ToDevice(
-                                listOf(
-                                    ToDeviceEvent(request1, bobUserId),
-                                    ToDeviceEvent(request2, aliceUserId)
-                                )
-                            )
-                        )
-                    }
-                    matrixJsonEndpoint(SendToDevice("m.key.verification.cancel", "*")) {
-                    }
-                }
-                api.sync.startOnce().getOrThrow()
-
-                val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
-                require(activeDeviceVerification != null)
-                activeDeviceVerification.theirDeviceId shouldBe bobDeviceId
-                eventually(1.seconds) {
-                    olmEncryptionServiceMock.encryptOlmCalled shouldBe Triple(
-                        VerificationCancelEventContent(Code.User, "user cancelled verification", null, "transaction2"),
-                        aliceUserId,
-                        aliceDeviceId
-                    )
-                }
-            }
-        }
-        context("handleOlmDecryptedDeviceVerificationRequestEvents") {
-            should("ignore request, that is timed out") {
-                val request = VerificationRequestToDeviceEventContent(bobDeviceId, setOf(Sas), 1111, "transaction1")
-                olmDecrypterMock.eventSubscribers.first().first()(
-                    DecryptedOlmEventContainer(
-                        ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
-                        DecryptedOlmEvent(request, bobUserId, keysOf(), aliceUserId, keysOf())
-                    )
-                )
-                cut.activeDeviceVerification.value shouldBe null
-            }
-            should("add device verification") {
-                val request = VerificationRequestToDeviceEventContent(
-                    bobDeviceId,
-                    setOf(Sas),
-                    Clock.System.now().toEpochMilliseconds(),
-                    "transaction1"
-                )
-                olmDecrypterMock.eventSubscribers.first().first()(
-                    DecryptedOlmEventContainer(
-                        ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
-                        DecryptedOlmEvent(request, bobUserId, keysOf(), aliceUserId, keysOf())
-                    )
-                )
-                val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
-                require(activeDeviceVerification != null)
-                activeDeviceVerification.state.value.shouldBeInstanceOf<TheirRequest>()
-            }
-            should("cancel second device verification") {
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(SendToDevice("m.key.verification.cancel", "*")) {
-                    }
-                }
-
-                val request1 = VerificationRequestToDeviceEventContent(
-                    bobDeviceId,
-                    setOf(Sas),
-                    Clock.System.now().toEpochMilliseconds(),
-                    "transaction1"
-                )
-                val request2 = VerificationRequestToDeviceEventContent(
-                    aliceDeviceId,
-                    setOf(Sas),
-                    Clock.System.now().toEpochMilliseconds(),
-                    "transaction2"
-                )
-                olmDecrypterMock.eventSubscribers.first().first()(
-                    DecryptedOlmEventContainer(
-                        ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
-                        DecryptedOlmEvent(request1, bobUserId, keysOf(), aliceUserId, keysOf())
-                    )
-                )
-                olmDecrypterMock.eventSubscribers.first().first()(
-                    DecryptedOlmEventContainer(
-                        ToDeviceEvent(OlmEncryptedToDeviceEventContent(mapOf(), Curve25519KeyValue("")), bobUserId),
-                        DecryptedOlmEvent(request2, aliceUserId, keysOf(), aliceUserId, keysOf())
-                    )
-                )
-                val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
-                require(activeDeviceVerification != null)
-                activeDeviceVerification.theirDeviceId shouldBe bobDeviceId
-                eventually(1.seconds) {
-                    olmEncryptionServiceMock.encryptOlmCalled shouldBe Triple(
-                        VerificationCancelEventContent(
-                            Code.User,
-                            "already have an active device verification",
-                            null,
-                            "transaction2"
-                        ),
-                        aliceUserId,
-                        aliceDeviceId
-                    )
-                }
-            }
-        }
-        context("startLifecycleOfActiveVerifications") {
-            should("start all lifecycles of device verifications") {
-                val request = VerificationRequestToDeviceEventContent(
-                    bobDeviceId,
-                    setOf(Sas),
-                    Clock.System.now().toEpochMilliseconds(),
-                    "transaction"
-                )
-                syncBatchTokenStore.setSyncBatchToken("token1")
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(Sync(since = "token1")) {
-                        Sync.Response(
-                            nextBatch = "nextBatch1",
-                            toDevice = Sync.Response.ToDevice(listOf(ToDeviceEvent(request, bobUserId)))
-                        )
-                    }
-                    matrixJsonEndpoint(Sync(since = "nextBatch1")) {
-                        Sync.Response(
-                            nextBatch = "nextBatch2",
-                            toDevice = Sync.Response.ToDevice(
-                                listOf(
-                                    ToDeviceEvent(
-                                        VerificationCancelEventContent(Code.User, "user", null, "transaction"),
-                                        bobUserId
-                                    )
-                                )
-                            )
-                        )
-                    }
-                }
-                api.sync.startOnce().getOrThrow()
-                val activeDeviceVerification = cut.activeDeviceVerification.first { it != null }
-                require(activeDeviceVerification != null)
-                api.sync.startOnce().getOrThrow()
-                activeDeviceVerification.state.first { it is Cancel } shouldBe Cancel(
-                    VerificationCancelEventContent(Code.User, "user", null, "transaction"),
-                    false
-                )
-                cut.activeDeviceVerification.first { it == null } shouldBe null
-            }
-            should("start all lifecycles of user verifications") {
-                val nextEventId = EventId("$1nextEventId")
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(
-                        SendMessageEvent(roomId, "m.room.message", "transaction1"),
-                    ) {
-                        SendEventResponse(EventId("$24event"))
-                    }
-                }
-                val timelineEvent = TimelineEvent(
-                    event = MessageEvent(
-                        VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
-                        eventId,
-                        bobUserId,
-                        roomId,
-                        Clock.System.now().toEpochMilliseconds()
-                    ),
-                    previousEventId = null,
-                    nextEventId = nextEventId,
-                    gap = null
-                )
-                roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
-                roomServiceMock.returnGetTimelineEvents = flowOf(
-                    MutableStateFlow(
-                        TimelineEvent(
-                            event = MessageEvent(
-                                VerificationCancelEventContent(
-                                    Code.User, "user",
-                                    transactionId = null,
-                                    relatesTo = RelatesTo.Reference(eventId)
-                                ),
-                                nextEventId,
-                                bobUserId,
-                                roomId,
-                                Clock.System.now().toEpochMilliseconds()
-                            ),
-                            previousEventId = null,
-                            nextEventId = nextEventId,
-                            gap = null
-                        )
-                    )
-                )
-                val result = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)?.state
-                assertNotNull(result)
-                result.first { it is Cancel } shouldBe Cancel(
-                    VerificationCancelEventContent(Code.User, "user", RelatesTo.Reference(eventId), null),
-                    false
-                )
-            }
-        }
-    }
-    context(VerificationServiceImpl::createDeviceVerificationRequest.name) {
-        should("send request to device and save locally") {
-            var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
-            apiConfig.endpoints {
-                matrixJsonEndpoint(
-                    SendToDevice("m.key.verification.request", "*"),
-                ) {
-                    sendToDeviceEvents = it.messages
-                }
-            }
-            olmEncryptionServiceMock.returnEncryptOlm =
-                Result.failure(OlmEncryptionService.EncryptOlmError.OlmLibraryError(OlmLibraryException("dino")))
-            val createdVerification = cut.createDeviceVerificationRequest(bobUserId, setOf(bobDeviceId)).getOrThrow()
-            val activeDeviceVerification = cut.activeDeviceVerification.filterNotNull().first()
-            createdVerification shouldBe activeDeviceVerification
-            assertSoftly(sendToDeviceEvents) {
-                this?.shouldHaveSize(1)
-                this?.get(bobUserId)?.get(bobDeviceId)
-                    ?.shouldBeInstanceOf<VerificationRequestToDeviceEventContent>()?.fromDevice shouldBe aliceDeviceId
-            }
-        }
-    }
-    context(VerificationServiceImpl::createUserVerificationRequest.name) {
-        context("no direct room with user exists") {
-            should("create room and send request into it") {
-                var createRoomCalled = false
-                apiConfig.endpoints {
-                    matrixJsonEndpoint(CreateRoom()) {
-                        createRoomCalled = true
-                        it.invite shouldBe setOf(bobUserId)
-                        it.isDirect shouldBe true
-                        CreateRoom.Response(roomId)
-                    }
-                }
-                val result = async { cut.createUserVerificationRequest(bobUserId).getOrThrow() }
-                val message = roomServiceMock.sentMessages.first { it.isNotEmpty() }.first().second
-                roomServiceMock.outbox.value =
-                    listOf(
-                        flowOf(
-                            RoomOutboxMessage(
-                                transactionId = "1",
-                                roomId = roomId,
-                                content = message,
-                                eventId = EventId("bla"),
-                                createdAt = Clock.System.now(),
-                            )
-                        )
-                    )
-
-                result.await()
-                createRoomCalled shouldBe true
-            }
-        }
-        context("direct room with user exists") {
-            should("send request to existing room") {
-                globalAccountDataStore.save(
-                    GlobalAccountDataEvent(DirectEventContent(mapOf(bobUserId to setOf(roomId))))
-                )
-                val result = async { cut.createUserVerificationRequest(bobUserId).getOrThrow() }
-                val message = roomServiceMock.sentMessages.first { it.isNotEmpty() }.first().second
-                roomServiceMock.outbox.value =
-                    listOf(
-                        flowOf(
-                            RoomOutboxMessage(
-                                transactionId = "1",
-                                roomId = roomId,
-                                content = message,
-                                eventId = EventId("bla"),
-                                createdAt = Clock.System.now(),
-                            )
-                        )
-                    )
-                result.await()
-            }
-        }
-    }
-    context(VerificationServiceImpl::getSelfVerificationMethods.name) {
+    private fun runGetSelfVerificationMethodsTest(
+        block: suspend TestScope.(globalAccountDataStore: GlobalAccountDataStore, keyStore: KeyStore, cut: VerificationServiceImpl) -> Unit
+    ) = runTestWithCut { cut ->
+        val keyStore = keyStore.await()
+        val globalAccountDataStore = globalAccountDataStore.await()
         clearOutdatedKeys { keyStore }
-        beforeTest {
-            currentSyncState.value = SyncState.RUNNING
-        }
-        should("return ${SelfVerificationMethods.PreconditionsNotMet::class.simpleName}, when initial sync is still running") {
-            currentSyncState.value = SyncState.INITIAL_SYNC
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    )
-                )
-            }
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf()
-            }
-            val result = cut.getSelfVerificationMethods()
-            result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.SyncNotRunning))
-        }
-        should("return ${SelfVerificationMethods.PreconditionsNotMet::class.simpleName}, when device keys not fetched yet") {
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf()
-            }
-            val result = cut.getSelfVerificationMethods()
-            result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.DeviceKeysNotFetchedYet))
-        }
-        should("return ${SelfVerificationMethods.PreconditionsNotMet::class.simpleName}, when cross signing keys not fetched yet") {
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    )
-                )
-            }
-            val result = cut.getSelfVerificationMethods()
-            result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.CrossSigningKeysNotFetchedYet))
-        }
-        should("return ${SelfVerificationMethods.NoCrossSigningEnabled}, when cross signing keys are fetched, but empty") {
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    )
-                )
-            }
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf()
-            }
-            val result = cut.getSelfVerificationMethods()
-            result.first() shouldBe SelfVerificationMethods.NoCrossSigningEnabled
-        }
-        should("return ${SelfVerificationMethods.AlreadyCrossSigned} when already cross signed") {
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.CrossSigned(true)
-                    )
-                )
-            }
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf(
-                    StoredCrossSigningKeys(
-                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.Valid(true)
-                    )
-                )
-            }
-            cut.getSelfVerificationMethods().first() shouldBe SelfVerificationMethods.AlreadyCrossSigned
-        }
-        should("add ${CrossSignedDeviceVerification::class.simpleName}") {
-            apiConfig.endpoints {
-                matrixJsonEndpoint(SendToDevice("m.key.verification.request", "*")) {
-                }
-            }
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf(
-                    StoredCrossSigningKeys(
-                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.Valid(true)
-                    )
-                )
-            }
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    ),
-                    "DEV2" to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, "DEV2", setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.CrossSigned(false)
-                    ),
-                    "DEV3" to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, "DEV3", setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.Valid(false)
-                    )
-                )
-            }
-            val result = cut.getSelfVerificationMethods().first()
-                .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods
-            result.size shouldBe 1
-            val firstResult = result.first()
-            firstResult.shouldBeInstanceOf<CrossSignedDeviceVerification>()
-            firstResult.createDeviceVerification().getOrThrow().shouldBeInstanceOf<ActiveDeviceVerification>()
-        }
-        should("don't add ${CrossSignedDeviceVerification::class.simpleName} when there are no cross signed devices") {
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf(
-                    StoredCrossSigningKeys(
-                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.Valid(true)
-                    )
-                )
-            }
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    )
-                )
-            }
-            cut.getSelfVerificationMethods().first()
-                .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>()
-                .methods.size shouldBe 0
-        }
-        should("add ${AesHmacSha2RecoveryKeyWithPbkdf2Passphrase::class.simpleName}") {
-            val defaultKey = SecretKeyEventContent.AesHmacSha2Key(
-                name = "default key",
-                passphrase = null,
-            )
-            globalAccountDataStore.save(GlobalAccountDataEvent(DefaultSecretKeyEventContent("KEY")))
-            globalAccountDataStore.save(GlobalAccountDataEvent(defaultKey, "KEY"))
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf(
-                    StoredCrossSigningKeys(
-                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.Valid(true)
-                    )
-                )
-            }
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    )
-                )
-            }
-            cut.getSelfVerificationMethods().first()
-                .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods shouldBe setOf(
-                AesHmacSha2RecoveryKey(keySecretServiceMock, keyTrustServiceMock, "KEY", defaultKey)
-            )
-        }
-        should("add ${AesHmacSha2RecoveryKey::class.simpleName}") {
-            val defaultKey = SecretKeyEventContent.AesHmacSha2Key(
-                name = "default key",
-                passphrase = SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2("salt", 10_000),
-            )
-            globalAccountDataStore.save(GlobalAccountDataEvent(DefaultSecretKeyEventContent("KEY")))
-            globalAccountDataStore.save(GlobalAccountDataEvent(defaultKey, "KEY"))
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf(
-                    StoredCrossSigningKeys(
-                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.Valid(true)
-                    )
-                )
-            }
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    )
-                )
-            }
-            cut.getSelfVerificationMethods().first()
-                .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods shouldBe setOf(
-                AesHmacSha2RecoveryKey(keySecretServiceMock, keyTrustServiceMock, "KEY", defaultKey),
-                AesHmacSha2RecoveryKeyWithPbkdf2Passphrase(keySecretServiceMock, keyTrustServiceMock, "KEY", defaultKey)
-            )
-        }
-        // TODO enable this on Js
-        should("honor data class equality") {
-            globalAccountDataStore.save(GlobalAccountDataEvent(DefaultSecretKeyEventContent("KEY")))
-            globalAccountDataStore.save(GlobalAccountDataEvent(SecretKeyEventContent.AesHmacSha2Key(
-                name = "default key",
-                passphrase = SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2("salt", 10_000),
-            ), "KEY"))
-
-            keyStore.updateCrossSigningKeys(aliceUserId) {
-                setOf(
-                    StoredCrossSigningKeys(
-                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.Valid(true)
-                    )
-                )
-            }
-            keyStore.updateDeviceKeys(aliceUserId) {
-                mapOf(
-                    aliceDeviceId to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.NotCrossSigned
-                    ),
-                    "DEV2" to StoredDeviceKeys(
-                        Signed(DeviceKeys(aliceUserId, "DEV2", setOf(), keysOf()), null),
-                        KeySignatureTrustLevel.CrossSigned(false)
-                    ),
-                )
-            }
-
-            val methods1 = cut.getSelfVerificationMethods().first()
-                .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods
-            val methods2 = cut.getSelfVerificationMethods().first()
-                .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>().methods
-
-            methods1.size shouldBe 3
-            methods1 shouldBe methods2
-        }
-    }
-    context("getActiveUserVerification") {
-        should("skip timed out verifications") {
-            val timelineEvent = TimelineEvent(
-                event = MessageEvent(
-                    VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
-                    eventId,
-                    bobUserId,
-                    roomId,
-                    1234
-                ),
-                previousEventId = null,
-                nextEventId = null,
-                gap = null
-            )
-            roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
-            val result = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
-            result shouldBe null
-        }
-        should("return cached verification") {
-            val timelineEvent = TimelineEvent(
-                event = MessageEvent(
-                    VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
-                    eventId,
-                    bobUserId,
-                    roomId,
-                    Clock.System.now().toEpochMilliseconds()
-                ),
-                previousEventId = null,
-                nextEventId = null,
-                gap = null
-            )
-            roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
-            val result1 = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
-            assertNotNull(result1)
-            val result2 = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
-            result2 shouldBe result1
-        }
-        should("create verification from event") {
-            val timelineEvent = TimelineEvent(
-                event = MessageEvent(
-                    VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
-                    eventId,
-                    bobUserId,
-                    roomId,
-                    Clock.System.now().toEpochMilliseconds()
-                ),
-                previousEventId = null,
-                nextEventId = null,
-                gap = null
-            )
-            roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
-            val result = cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId)
-            val state = result?.state
-            assertNotNull(state)
-            state.value.shouldBeInstanceOf<TheirRequest>()
-        }
-        should("not create verification from own request event") {
-            val timelineEvent = TimelineEvent(
-                event = MessageEvent(
-                    VerificationRequest(aliceDeviceId, bobUserId, setOf(Sas)),
-                    eventId,
-                    aliceUserId,
-                    roomId,
-                    Clock.System.now().toEpochMilliseconds()
-                ),
-                previousEventId = null,
-                nextEventId = null,
-                gap = null
-            )
-            roomServiceMock.returnGetTimelineEvent = MutableStateFlow(timelineEvent)
-            cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId) shouldBe null
-        }
+        currentSyncState.value = SyncState.RUNNING
+        block(globalAccountDataStore, keyStore, cut)
     }
 }

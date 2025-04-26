@@ -67,7 +67,7 @@ abstract class ActiveVerificationImpl(
 
     private val lifecycleStarted = MutableStateFlow(false)
     protected abstract suspend fun lifecycle()
-    internal suspend fun startLifecycle(scope: CoroutineScope): Boolean {
+    internal fun startLifecycle(scope: CoroutineScope): Boolean {
         log.debug { "start lifecycle of verification ${transactionId ?: relatesTo}" }
         return if (!lifecycleAlreadyStarted()) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {

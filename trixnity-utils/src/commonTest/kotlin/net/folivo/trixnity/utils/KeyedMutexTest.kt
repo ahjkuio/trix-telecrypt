@@ -7,11 +7,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.loggingutils.test.Logged
 import kotlin.test.Test
 import kotlin.time.Duration
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class KeyedMutexTest {
+class KeyedMutexTest : Logged {
     @Test
     fun shouldLockKey() = runTest {
         val keyedMutex = KeyedMutex<String>()

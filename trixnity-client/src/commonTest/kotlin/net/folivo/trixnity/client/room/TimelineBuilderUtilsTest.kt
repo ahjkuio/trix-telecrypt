@@ -1,11 +1,12 @@
 package net.folivo.trixnity.client.room
 
 import io.kotest.matchers.shouldBe
+import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.store.TimelineEvent
 import net.folivo.trixnity.client.store.TimelineEvent.Gap.*
 import kotlin.test.Test
 
-class TimelineBuilderUtilsTest {
+class TimelineBuilderUtilsTest : Logged {
 
     @Test
     fun shouldCreateTimeline() {

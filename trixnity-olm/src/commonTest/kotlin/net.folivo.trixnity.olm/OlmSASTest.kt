@@ -3,12 +3,10 @@ package net.folivo.trixnity.olm
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNot
 import io.kotest.matchers.string.beBlank
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class OlmSASTest {
+class OlmSASTest : Logged {
     @Test
     fun testSASCode() = runTest {
         freeAfter(OlmSAS.create(), OlmSAS.create()) { aliceSAS, bobSAS ->

@@ -1,10 +1,6 @@
 package net.folivo.trixnity.loggingutils.test
 
-import android.icu.number.NumberRangeFormatter.RangeIdentityFallback
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.LoggerContext
 import io.github.oshai.kotlinlogging.Level
-import org.slf4j.LoggerFactory
 
 fun isInstrumentationClassPresent(): Boolean {
     try {

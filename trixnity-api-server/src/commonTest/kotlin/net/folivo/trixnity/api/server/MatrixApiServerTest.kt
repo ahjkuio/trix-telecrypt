@@ -13,7 +13,7 @@ import net.folivo.trixnity.core.MatrixServerException
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import kotlin.test.Test
 
-class MatrixApiServerTest {
+class MatrixApiServerTest : Logged {
     private val json = createMatrixEventJson()
 
     @Test

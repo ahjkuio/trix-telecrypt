@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.fail
 
 
-class MatrixRegexTest {
+class MatrixRegexTest : Logged {
     // Common Namespaced Identifier
     private fun commonNamespacedIdTest(id: String, expected: Boolean) {
         val message = "ID $id ist very common"

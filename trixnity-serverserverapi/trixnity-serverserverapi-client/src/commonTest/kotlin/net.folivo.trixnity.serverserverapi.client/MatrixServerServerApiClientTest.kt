@@ -11,7 +11,7 @@ import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 
-class MatrixServerServerApiClientTest {
+class MatrixServerServerApiClientTest : Logged {
 
     @Test
     fun shouldUseDelegate() = runTest {

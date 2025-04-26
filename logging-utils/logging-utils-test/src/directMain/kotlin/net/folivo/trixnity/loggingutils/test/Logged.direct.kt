@@ -3,13 +3,8 @@ package net.folivo.trixnity.loggingutils.test
 import io.github.oshai.kotlinlogging.*
 import net.folivo.trixnity.loggingutils.supportsQualifiedName
 
-fun isClassName(input: String): Boolean {
-    // Remove potential package part (e.g., com.example.MyClass -> MyClass)
-    val lastPart = input.substringAfterLast('.')
-
-    // Check if the last part starts with an uppercase letter
-    return lastPart.isNotEmpty() && lastPart[0].isUpperCase()
-}
+fun isClassName(input: String): Boolean =
+    input.count { it == '.' } == 0
 
 private val defaultAppender = KotlinLoggingConfiguration.appender
 

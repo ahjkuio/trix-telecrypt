@@ -27,7 +27,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import net.folivo.trixnity.testutils.scopedMockEngineWithEndpoints
 import kotlin.test.Test
 
-class DefaultApplicationServiceApiServerHandlerTest {
+class DefaultApplicationServiceApiServerHandlerTest : Logged {
 
     private lateinit var applicationServiceEventTxnService: TestApplicationServiceEventTxnService
     private lateinit var applicationServiceUserService: TestApplicationServiceUserService

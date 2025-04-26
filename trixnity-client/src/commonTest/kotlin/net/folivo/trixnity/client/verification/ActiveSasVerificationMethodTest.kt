@@ -1,8 +1,6 @@
 package net.folivo.trixnity.client.verification
 
 import io.kotest.assertions.assertSoftly
-import io.kotest.core.spec.style.ShouldSpec
-import io.kotest.core.spec.style.scopes.ShouldSpecContainerScope
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
@@ -12,16 +10,16 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.kotest.matchers.types.shouldBeInstanceOf
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.client.Logged
+import net.folivo.trixnity.client.deferredLazy
 import net.folivo.trixnity.client.getInMemoryKeyStore
 import net.folivo.trixnity.client.mocks.KeyTrustServiceMock
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel.Valid
-import net.folivo.trixnity.client.store.KeyStore
 import net.folivo.trixnity.client.store.StoredCrossSigningKeys
 import net.folivo.trixnity.client.store.StoredDeviceKeys
 import net.folivo.trixnity.client.verification.ActiveSasVerificationState.*
@@ -35,30 +33,404 @@ import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.olm.OlmSAS
 import net.folivo.trixnity.olm.freeAfter
-import kotlin.test.assertNotNull
+import kotlin.test.Test
 
-class ActiveSasVerificationMethodTest : ShouldSpec({
-    timeout = 30_000
+class ActiveSasVerificationMethodTest : Logged {
 
-    val alice = UserId("alice", "server")
-    val aliceDevice = "AAAAAA"
-    val bob = UserId("bob", "server")
-    val bobDevice = "BBBBBB"
+    private val alice = UserId("alice", "server")
+    private val aliceDevice = "AAAAAA"
+    private val bob = UserId("bob", "server")
+    private val bobDevice = "BBBBBB"
 
-    lateinit var keyStore: KeyStore
-    lateinit var scope: CoroutineScope
-    lateinit var keyTrustService: KeyTrustServiceMock
-    val json = createMatrixEventJson()
-    lateinit var sendVerificationStepFlow: MutableSharedFlow<VerificationStep>
+    private val testScope = TestScope()
 
-    lateinit var cut: ActiveSasVerificationMethod
+    private val json = createMatrixEventJson()
+    private val keyTrustService = KeyTrustServiceMock()
+    private val sendVerificationStepFlow = MutableSharedFlow<VerificationStep>(replay = 10)
+    private val keyStore = deferredLazy { testScope.getInMemoryKeyStore() }
 
-    beforeTest {
-        sendVerificationStepFlow = MutableSharedFlow(replay = 10)
-        scope = CoroutineScope(Dispatchers.Default)
-        keyStore = getInMemoryKeyStore(scope)
-        keyTrustService = KeyTrustServiceMock()
+    @Test
+    fun `create » cancel when key agreement protocol is not supported`() = testScope.runTest {
         val method = ActiveSasVerificationMethod.create(
+            startEventContent = SasStartEventContent(
+                aliceDevice,
+                keyAgreementProtocols = setOf(),
+                relatesTo = null,
+                hashes = setOf(SasHash.Sha256),
+                messageAuthenticationCodes = setOf(SasMessageAuthenticationCode.HkdfHmacSha256),
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                transactionId = "t"
+            ),
+            weStartedVerification = true,
+            ownUserId = alice,
+            ownDeviceId = aliceDevice,
+            theirUserId = bob,
+            theirDeviceId = bobDevice,
+            relatesTo = null,
+            transactionId = "t",
+            sendVerificationStep = { sendVerificationStepFlow.emit(it) },
+            keyStore = keyStore.await(),
+            keyTrustService = keyTrustService,
+            json = json,
+        )
+        method shouldBe null
+        val result = sendVerificationStepFlow.first()
+        result.shouldBeInstanceOf<VerificationCancelEventContent>()
+        result.code shouldBe UnknownMethod
+    }
+
+    @Test
+    fun `create » cancel when short authentication string is not supported`() = testScope.runTest {
+        val method = ActiveSasVerificationMethod.create(
+            startEventContent = SasStartEventContent(
+                aliceDevice,
+                relatesTo = null,
+                transactionId = "t",
+                shortAuthenticationString = setOf(),
+                hashes = setOf(SasHash.Sha256),
+                keyAgreementProtocols = setOf(SasKeyAgreementProtocol.Curve25519HkdfSha256),
+                messageAuthenticationCodes = setOf(SasMessageAuthenticationCode.HkdfHmacSha256),
+            ),
+            weStartedVerification = true,
+            ownUserId = alice,
+            ownDeviceId = aliceDevice,
+            theirUserId = bob,
+            theirDeviceId = bobDevice,
+            relatesTo = null,
+            transactionId = "t",
+            sendVerificationStep = { sendVerificationStepFlow.emit(it) },
+            keyStore = keyStore.await(),
+            keyTrustService = keyTrustService,
+            json = json,
+        )
+        method shouldBe null
+        val result = sendVerificationStepFlow.first()
+        result.shouldBeInstanceOf<VerificationCancelEventContent>()
+        result.code shouldBe UnknownMethod
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is OwnSasStart or TheirSasStart » cancel unexpected message SasKeyEventContent`() =
+        checkNotAllowedStateChange(SasKeyEventContent("key", null, "t"))
+
+    @Test
+    fun `handleVerificationStep » current state is OwnSasStart or TheirSasStart » cancel unexpected message SasMacEventContent`() =
+        checkNotAllowedStateChange(SasMacEventContent("keys", keysOf(), null, "t"))
+
+    @Test
+    fun `handleVerificationStep » current state is OwnSasStart or TheirSasStart » just set state when message is from us`() = runTestWithCut { cut ->
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null,
+                transactionId = "t"
+            ), true
+        )
+        cut.state.value shouldBe Accept(true)
+        sendVerificationStepFlow.replayCache.shouldBeEmpty()
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is OwnSasStart or TheirSasStart » send SasKeyEventContent when sender was not us`() = runTestWithCut { cut ->
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ), false
+        )
+        cut.state.value shouldBe Accept(false)
+        val result = sendVerificationStepFlow.first()
+        result.shouldBeInstanceOf<SasKeyEventContent>()
+        assertSoftly(result) {
+            key.shouldNotBeBlank()
+            relatesTo shouldBe null
+            transactionId shouldBe "t"
+        }
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is OwnSasStart or TheirSasStart » cancel when key agreement protocol is not supported`() = runTestWithCut { cut ->
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "c",
+                keyAgreementProtocol = SasKeyAgreementProtocol.Unknown("c"),
+                hash = SasHash.Sha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null,
+                transactionId = "t"
+            ), false
+        )
+        val result = sendVerificationStepFlow.first()
+        result.shouldBeInstanceOf<VerificationCancelEventContent>()
+        result.code shouldBe UnknownMethod
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is OwnSasStart or TheirSasStart » cancel when short authentication string is not supported`() = runTestWithCut { cut ->
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "c",
+                shortAuthenticationString = setOf(),
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                relatesTo = null,
+                transactionId = "t"
+            ), false
+        )
+        val result = sendVerificationStepFlow.first()
+        result.shouldBeInstanceOf<VerificationCancelEventContent>()
+        result.code shouldBe UnknownMethod
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is Accept » handle unexpected » cancel unexpected message SasAcceptEventContent`() =
+        checkNotAllowedStateChange(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ),
+            ::currentStateIsAcceptHandleUnexpectedSetup
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is Accept » handle unexpected » cancel unexpected message SasMacEventContent`() =
+        checkNotAllowedStateChange(
+            SasMacEventContent("keys", keysOf(), null, "t"),
+            ::currentStateIsAcceptHandleUnexpectedSetup
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is Accept » accept from them » just set state when message is from us`() = runTestWithCut { cut ->
+        currentStateIsAcceptAcceptFromThem(cut)
+        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
+        cut.state.value shouldBe WaitForKeys(true)
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is Accept » accept from us » send SasKeyEventContent when sender was not us`() = runTestWithCut { cut ->
+        currentStateIsAcceptAcceptFromUs(cut)
+        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), false)
+        cut.state.value shouldBe WaitForKeys(false)
+        val result = sendVerificationStepFlow.first()
+        result.shouldBeInstanceOf<SasKeyEventContent>()
+        assertSoftly(result) {
+            key.shouldNotBeBlank()
+            relatesTo shouldBe null
+            transactionId shouldBe "t"
+        }
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is Accept » accept from us » cancel when sender it not expected`() = runTestWithCut { cut ->
+        currentStateIsAcceptAcceptFromUs(cut)
+        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
+        val result = sendVerificationStepFlow.first()
+        result.shouldBeInstanceOf<VerificationCancelEventContent>()
+        result.code shouldBe UnexpectedMessage
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForKeys » cancel unexpected message SasAcceptEventContent`() =
+        checkNotAllowedStateChange(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ),
+            ::currentStateIsWaitForKeys
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForKeys » cancel unexpected message SasMacEventContent`() =
+        checkNotAllowedStateChange(
+            SasMacEventContent("keys", keysOf(), null, "t"),
+            ::currentStateIsWaitForKeys
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForKeys » create ComparisonByUser`() = runTestWithCut { cut ->
+        currentStateIsWaitForKeys(cut)
+        cut.handleVerificationStep(
+            SasKeyEventContent(
+                "3vPVpNPsVYVYuozmCrihhndEvVZUHpoHBSb5+TdkaAA",
+                relatesTo = null,
+                transactionId = "t"
+            ), false
+        )
+        val state = cut.state.value
+        state.shouldBeInstanceOf<ComparisonByUser>()
+        state.decimal shouldHaveSize 3
+        state.decimal.forEach {
+            it shouldBeGreaterThanOrEqual 1000
+            it shouldBeLessThanOrEqual 9191
+        }
+        state.emojis shouldHaveSize 7
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForKeys » cancel when commitment does not match`() = runTestWithCut { cut ->
+        currentStateIsWaitForKeys(cut)
+        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), false)
+        val result =
+            sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
+        result.code shouldBe MismatchedCommitment
+    }
+    @Test
+    fun `handleVerificationStep » current state is WaitForKeys » cancel when sender it not expected`() =  runTestWithCut { cut ->
+        currentStateIsWaitForKeys(cut)
+        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
+        val result =
+            sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
+        result.code shouldBe UnexpectedMessage
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is ComparisonByUser » their mac not received yet » cancel unexpected message SasAcceptEventContent`() =
+        checkNotAllowedStateChange(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ),
+            ::currentStateIsComparisonByUserTheirMacNotReceivedYet
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is ComparisonByUser » their mac not received yet » cancel unexpected message SasKeyEventContent`() =
+        checkNotAllowedStateChange(
+            SasKeyEventContent("key", null, "t"),
+            ::currentStateIsComparisonByUserTheirMacNotReceivedYet
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is ComparisonByUser » their mac not received yet » change state to WaitForMacs when accepted`() = runTestWithCut { cut ->
+        currentStateIsComparisonByUserTheirMacNotReceivedYet(cut)
+        cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), true)
+        cut.state.value shouldBe WaitForMacs
+    }
+    @Test
+    fun `handleVerificationStep » current state is ComparisonByUser » their mac not received yet » not change state to WaitForMacs when from other`() = runTestWithCut { cut ->
+        currentStateIsComparisonByUserTheirMacNotReceivedYet(cut)
+        val oldState = cut.state.value
+        cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), false)
+        cut.state.value shouldBe oldState
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is ComparisonByUser » their mac already received » cancel unexpected message SasAcceptEventContent`() =
+        checkNotAllowedStateChange(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ),
+            ::currentStateIsComparisonByUserTheirMacAlreadyReceived,
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is ComparisonByUser » their mac already received » cancel unexpected message SasKeyEventContent`() =
+        checkNotAllowedStateChange(
+            SasKeyEventContent("key", null, "t"),
+            ::currentStateIsComparisonByUserTheirMacAlreadyReceived,
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is ComparisonByUser » their mac already received » check mac and send VerificationDoneEventContent when correct`() = runTestWithCut { cut ->
+        currentStateIsComparisonByUserTheirMacAlreadyReceived(cut)
+        cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), true)
+        sendVerificationStepFlow.replayCache shouldContain VerificationDoneEventContent(null, "t")
+    }
+
+    private var sasMacFromBob: VerificationStep? = null
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForMacs » cancel unexpected message SasAcceptEventContent`() =
+        checkNotAllowedStateChange(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ),
+            ::currentStateIsWaitForMacs
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForMacs » cancel unexpected message SasKeyEventContent`() =
+        checkNotAllowedStateChange(
+            SasKeyEventContent("key", null, "t"),
+            ::currentStateIsWaitForMacs
+        )
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForMacs » send VerificationDoneEventContent`() = runTestWithCut { cut ->
+        currentStateIsWaitForMacs(cut)
+        val sasMacEventContent = sasMacFromBob
+        require(sasMacEventContent is SasMacEventContent)
+        cut.handleVerificationStep(sasMacEventContent, false)
+        sendVerificationStepFlow.replayCache shouldContain VerificationDoneEventContent(null, "t")
+        keyTrustService.trustAndSignKeysCalled.value shouldBe (setOf(
+            Ed25519Key(bobDevice, "bobKey"),
+            Ed25519Key("HUHU", "buh"),
+            Ed25519Key("AAKey3", "key3")
+        ) to bob)
+    }
+    @Test
+    fun `handleVerificationStep » current state is WaitForMacs » cancel when key mismatches`() = runTestWithCut { cut ->
+        currentStateIsWaitForMacs(cut)
+        val sasMacEventContent = sasMacFromBob
+        require(sasMacEventContent is SasMacEventContent)
+        cut.handleVerificationStep(sasMacEventContent.copy(keys = "dino"), false)
+        val result =
+            sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
+        result.code shouldBe KeyMismatch
+        result.reason shouldBe "keys mac did not match"
+    }
+
+    @Test
+    fun `handleVerificationStep » current state is WaitForMacs » cancel when it contains mismatched mac`() = runTestWithCut { cut ->
+        currentStateIsWaitForMacs(cut)
+        val sasMacEventContent = sasMacFromBob
+        require(sasMacEventContent is SasMacEventContent)
+        val firstMac = sasMacEventContent.mac.first()
+        cut.handleVerificationStep(
+            sasMacEventContent.copy(
+                mac = Keys(sasMacEventContent.mac - firstMac + Ed25519Key(firstMac.id, "dino"))
+            ), false
+        )
+        val result =
+            sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
+        result.code shouldBe KeyMismatch
+        result.reason shouldBe "macs did not match"
+    }
+
+    private fun runTestWithCut(block: suspend TestScope.(cut: ActiveSasVerificationMethod) -> Unit) = testScope.runTest {
+        val cut = ActiveSasVerificationMethod.create(
             startEventContent = SasStartEventContent(
                 aliceDevice,
                 hashes = setOf(SasHash.Sha256),
@@ -76,560 +448,262 @@ class ActiveSasVerificationMethodTest : ShouldSpec({
             relatesTo = null,
             transactionId = "t",
             sendVerificationStep = { sendVerificationStepFlow.emit(it) },
-            keyStore = keyStore,
+            keyStore = keyStore.await(),
             keyTrustService = keyTrustService,
             json = json,
+        )!!
+
+        block(cut)
+    }
+
+    private fun checkNotAllowedStateChange(
+        step: VerificationStep,
+        setup: suspend (cut: ActiveSasVerificationMethod) -> Unit = {},
+    ) = runTestWithCut { cut ->
+        setup(cut)
+        cut.handleVerificationStep(step, false)
+        val result =
+            sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
+        result.code shouldBe UnexpectedMessage
+    }
+
+    private suspend fun currentStateIsAcceptHandleUnexpectedSetup(cut: ActiveSasVerificationMethod) {
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ), true
         )
-        assertNotNull(method)
-        cut = method
-    }
-    afterTest {
-        scope.cancel()
+        cut.state.value.shouldBeInstanceOf<Accept>()
     }
 
-    context("create") {
-        should("cancel when key agreement protocol is not supported") {
-            val method = ActiveSasVerificationMethod.create(
-                startEventContent = SasStartEventContent(
-                    aliceDevice,
-                    keyAgreementProtocols = setOf(),
-                    relatesTo = null,
-                    hashes = setOf(SasHash.Sha256),
-                    messageAuthenticationCodes = setOf(SasMessageAuthenticationCode.HkdfHmacSha256),
+    private suspend fun currentStateIsAcceptAcceptFromThem(cut: ActiveSasVerificationMethod) {
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ), false
+        )
+        cut.state.value.shouldBeInstanceOf<Accept>()
+    }
+
+    private suspend fun currentStateIsAcceptAcceptFromUs(cut: ActiveSasVerificationMethod) {
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "c",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null, transactionId = "t"
+            ), true
+        )
+        cut.state.value.shouldBeInstanceOf<Accept>()
+    }
+
+    private suspend fun currentStateIsWaitForKeys(cut: ActiveSasVerificationMethod) {
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null,
+                transactionId = "t"
+            ), false
+        )
+        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
+        cut.state.value.shouldBeInstanceOf<WaitForKeys>()
+    }
+
+    private suspend fun currentStateIsComparisonByUserTheirMacNotReceivedYet(cut: ActiveSasVerificationMethod) {
+        cut.handleVerificationStep(
+            SasAcceptEventContent(
+                "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
+                hash = SasHash.Sha256,
+                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
+                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                relatesTo = null,
+                transactionId = "t"
+            ), false
+        )
+        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
+        cut.handleVerificationStep(
+            SasKeyEventContent(
+                "3vPVpNPsVYVYuozmCrihhndEvVZUHpoHBSb5+TdkaAA",
+                relatesTo = null,
+                transactionId = "t"
+            ), false
+        )
+        cut.state.value.shouldBeInstanceOf<ComparisonByUser>()
+    }
+
+    private suspend fun currentStateIsComparisonByUserTheirMacAlreadyReceived(cut: ActiveSasVerificationMethod) {
+        val keyStore = keyStore.await()
+        keyStore.updateDeviceKeys(alice) {
+            mapOf(
+                bobDevice to StoredDeviceKeys(
+                    Signed(
+                        DeviceKeys(
+                            alice, aliceDevice, setOf(Megolm),
+                            keysOf(
+                                Ed25519Key(aliceDevice, "aliceKey"),
+                                Ed25519Key("HUHU", "buh")
+                            )
+                        ), mapOf()
+                    ), Valid(true)
+                )
+            )
+        }
+        keyStore.updateCrossSigningKeys(alice) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(
+                        CrossSigningKeys(
+                            userId = alice,
+                            usage = setOf(CrossSigningKeysUsage.MasterKey),
+                            keys = keysOf(
+                                Ed25519Key("AAKey3", "key3")
+                            )
+                        ), mapOf()
+                    ), Valid(false)
+                )
+            )
+        }
+        keyStore.updateDeviceKeys(bob) {
+            mapOf(
+                bobDevice to StoredDeviceKeys(
+                    Signed(
+                        DeviceKeys(
+                            bob, bobDevice, setOf(Megolm),
+                            keysOf(
+                                Ed25519Key(bobDevice, "bobKey"),
+                                Ed25519Key("HUHU", "buh")
+                            )
+                        ), mapOf()
+                    ), Valid(true)
+                )
+            )
+        }
+        keyStore.updateCrossSigningKeys(bob) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(
+                        CrossSigningKeys(
+                            userId = bob,
+                            usage = setOf(CrossSigningKeysUsage.MasterKey),
+                            keys = keysOf(
+                                Ed25519Key("BBKey3", "Bkey3")
+                            )
+                        ), mapOf()
+                    ), Valid(false)
+                )
+            )
+        }
+
+        freeAfter(OlmSAS.create()) { bobOlmSas ->
+            cut.handleVerificationStep(
+                SasAcceptEventContent(
+                    "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
+                    hash = SasHash.Sha256,
+                    keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
+                    messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
                     shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
+                    relatesTo = null,
                     transactionId = "t"
-                ),
-                weStartedVerification = true,
-                ownUserId = alice,
-                ownDeviceId = aliceDevice,
-                theirUserId = bob,
-                theirDeviceId = bobDevice,
-                relatesTo = null,
-                transactionId = "t",
-                sendVerificationStep = { sendVerificationStepFlow.emit(it) },
-                keyStore = keyStore,
-                keyTrustService = keyTrustService,
-                json = json,
+                ), true
             )
-            method shouldBe null
-            val result = sendVerificationStepFlow.first()
-            result.shouldBeInstanceOf<VerificationCancelEventContent>()
-            result.code shouldBe UnknownMethod
-        }
-        should("cancel when short authentication string is not supported") {
-            val method = ActiveSasVerificationMethod.create(
-                startEventContent = SasStartEventContent(
-                    aliceDevice,
-                    relatesTo = null,
-                    transactionId = "t",
-                    shortAuthenticationString = setOf(),
-                    hashes = setOf(SasHash.Sha256),
-                    keyAgreementProtocols = setOf(SasKeyAgreementProtocol.Curve25519HkdfSha256),
-                    messageAuthenticationCodes = setOf(SasMessageAuthenticationCode.HkdfHmacSha256),
-                ),
-                weStartedVerification = true,
-                ownUserId = alice,
-                ownDeviceId = aliceDevice,
-                theirUserId = bob,
-                theirDeviceId = bobDevice,
-                relatesTo = null,
-                transactionId = "t",
-                sendVerificationStep = { sendVerificationStepFlow.emit(it) },
-                keyStore = keyStore,
-                keyTrustService = keyTrustService,
-                json = json,
+            cut.handleVerificationStep(
+                SasKeyEventContent(bobOlmSas.publicKey, relatesTo = null, transactionId = "t"), false
             )
-            method shouldBe null
-            val result = sendVerificationStepFlow.first()
-            result.shouldBeInstanceOf<VerificationCancelEventContent>()
-            result.code shouldBe UnknownMethod
-        }
-    }
-    suspend fun ShouldSpecContainerScope.checkNotAllowedStateChange(vararg steps: VerificationStep) {
-        steps.forEach {
-            should("cancel unexpected message ${it::class.simpleName}") {
-                cut.handleVerificationStep(it, false)
-                val result =
-                    sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
-                result.code shouldBe UnexpectedMessage
-            }
-        }
-    }
-    context("handleVerificationStep") {
-        context("current state is ${OwnSasStart::class.simpleName} or ${TheirSasStart::class.simpleName}") {
-            checkNotAllowedStateChange(
-                SasKeyEventContent("key", null, "t"),
-                SasMacEventContent("keys", keysOf(), null, "t")
-            )
-            should("just set state when message is from us") {
-                cut.handleVerificationStep(
-                    SasAcceptEventContent(
-                        "c",
-                        hash = SasHash.Sha256,
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                        relatesTo = null,
-                        transactionId = "t"
-                    ), true
-                )
-                cut.state.value shouldBe Accept(true)
-                sendVerificationStepFlow.replayCache.shouldBeEmpty()
-            }
-            should("send ${SasKeyEventContent::class.simpleName} when sender was not us") {
-                cut.handleVerificationStep(
-                    SasAcceptEventContent(
-                        "c",
-                        hash = SasHash.Sha256,
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                        relatesTo = null, transactionId = "t"
-                    ), false
-                )
-                cut.state.value shouldBe Accept(false)
-                val result = sendVerificationStepFlow.first()
-                result.shouldBeInstanceOf<SasKeyEventContent>()
-                assertSoftly(result) {
-                    key.shouldNotBeBlank()
-                    relatesTo shouldBe null
-                    transactionId shouldBe "t"
-                }
-            }
-            should("cancel when key agreement protocol is not supported") {
-                cut.handleVerificationStep(
-                    SasAcceptEventContent(
-                        "c",
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Unknown("c"),
-                        hash = SasHash.Sha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                        relatesTo = null,
-                        transactionId = "t"
-                    ), false
-                )
-                val result = sendVerificationStepFlow.first()
-                result.shouldBeInstanceOf<VerificationCancelEventContent>()
-                result.code shouldBe UnknownMethod
-            }
-            should("cancel when short authentication string is not supported") {
-                cut.handleVerificationStep(
-                    SasAcceptEventContent(
-                        "c",
-                        shortAuthenticationString = setOf(),
-                        hash = SasHash.Sha256,
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        relatesTo = null,
-                        transactionId = "t"
-                    ), false
-                )
-                val result = sendVerificationStepFlow.first()
-                result.shouldBeInstanceOf<VerificationCancelEventContent>()
-                result.code shouldBe UnknownMethod
-            }
-        }
-        context("current state is ${Accept::class.simpleName}") {
-            context("handle unexpected") {
-                beforeTest {
-                    cut.handleVerificationStep(
-                        SasAcceptEventContent(
-                            "c",
-                            hash = SasHash.Sha256,
-                            keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                            messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                            shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                            relatesTo = null, transactionId = "t"
-                        ), true
-                    )
-                    cut.state.value.shouldBeInstanceOf<Accept>()
-                }
-                checkNotAllowedStateChange(
-                    SasAcceptEventContent(
-                        "c",
-                        hash = SasHash.Sha256,
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                        relatesTo = null, transactionId = "t"
-                    ),
-                    SasMacEventContent("keys", keysOf(), null, "t")
-                )
-            }
-            context("accept from them") {
-                beforeTest {
-                    cut.handleVerificationStep(
-                        SasAcceptEventContent(
-                            "c",
-                            hash = SasHash.Sha256,
-                            keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                            messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                            shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                            relatesTo = null, transactionId = "t"
-                        ), false
-                    )
-                    cut.state.value.shouldBeInstanceOf<Accept>()
-                }
-                should("just set state when message is from us") {
-                    cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
-                    cut.state.value shouldBe WaitForKeys(true)
-                }
-            }
-            context("accept from us") {
-                beforeTest {
-                    cut.handleVerificationStep(
-                        SasAcceptEventContent(
-                            "c",
-                            hash = SasHash.Sha256,
-                            keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                            messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                            shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                            relatesTo = null, transactionId = "t"
-                        ), true
-                    )
-                    cut.state.value.shouldBeInstanceOf<Accept>()
-                }
-                should("send ${SasKeyEventContent::class.simpleName} when sender was not us") {
-                    cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), false)
-                    cut.state.value shouldBe WaitForKeys(false)
-                    val result = sendVerificationStepFlow.first()
-                    result.shouldBeInstanceOf<SasKeyEventContent>()
-                    assertSoftly(result) {
-                        key.shouldNotBeBlank()
-                        relatesTo shouldBe null
-                        transactionId shouldBe "t"
-                    }
-                }
-                should("cancel when sender it not expected") {
-                    cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
-                    val result = sendVerificationStepFlow.first()
-                    result.shouldBeInstanceOf<VerificationCancelEventContent>()
-                    result.code shouldBe UnexpectedMessage
-                }
-            }
-        }
-        context("current state is ${WaitForKeys::class.simpleName}") {
-            beforeTest {
-                cut.handleVerificationStep(
-                    SasAcceptEventContent(
-                        "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
-                        hash = SasHash.Sha256,
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                        relatesTo = null,
-                        transactionId = "t"
-                    ), false
-                )
-                cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
-                cut.state.value.shouldBeInstanceOf<WaitForKeys>()
-            }
-            checkNotAllowedStateChange(
-                SasAcceptEventContent(
-                    "c",
-                    hash = SasHash.Sha256,
-                    keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                    messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                    shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                    relatesTo = null, transactionId = "t"
-                ),
-                SasMacEventContent("keys", keysOf(), null, "t")
-            )
-            should("create ${ComparisonByUser::class.simpleName}") {
-                cut.handleVerificationStep(
-                    SasKeyEventContent(
-                        "3vPVpNPsVYVYuozmCrihhndEvVZUHpoHBSb5+TdkaAA",
-                        relatesTo = null,
-                        transactionId = "t"
-                    ), false
-                )
-                val state = cut.state.value
-                state.shouldBeInstanceOf<ComparisonByUser>()
-                state.decimal shouldHaveSize 3
-                state.decimal.forEach {
-                    it shouldBeGreaterThanOrEqual 1000
-                    it shouldBeLessThanOrEqual 9191
-                }
-                state.emojis shouldHaveSize 7
-            }
-            should("cancel when commitment does not match") {
-                cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), false)
-                val result =
-                    sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
-                result.code shouldBe MismatchedCommitment
-            }
-            should("cancel when sender it not expected") {
-                cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
-                val result =
-                    sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
-                result.code shouldBe UnexpectedMessage
-            }
-        }
-        context("current state is ${ComparisonByUser::class.simpleName}") {
-            context("their mac not received yet") {
-                beforeTest {
-                    cut.handleVerificationStep(
-                        SasAcceptEventContent(
-                            "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
-                            hash = SasHash.Sha256,
-                            keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                            messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                            shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                            relatesTo = null,
-                            transactionId = "t"
-                        ), false
-                    )
-                    cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
-                    cut.handleVerificationStep(
-                        SasKeyEventContent(
-                            "3vPVpNPsVYVYuozmCrihhndEvVZUHpoHBSb5+TdkaAA",
-                            relatesTo = null,
-                            transactionId = "t"
-                        ), false
-                    )
-                    cut.state.value.shouldBeInstanceOf<ComparisonByUser>()
-                }
-                checkNotAllowedStateChange(
-                    SasAcceptEventContent(
-                        "c",
-                        hash = SasHash.Sha256,
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                        relatesTo = null, transactionId = "t"
-                    ),
-                    SasKeyEventContent("key", null, "t")
-                )
-                should("change state to ${WaitForMacs::class.simpleName} when accepted") {
-                    cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), true)
-                    cut.state.value shouldBe WaitForMacs
-                }
-                should("not change state to ${WaitForMacs::class.simpleName} when from other") {
-                    val oldState = cut.state.value
-                    cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), false)
-                    cut.state.value shouldBe oldState
-                }
-            }
-            context("their mac already received") {
-                beforeTest {
-                    keyStore.updateDeviceKeys(alice) {
-                        mapOf(
-                            bobDevice to StoredDeviceKeys(
-                                Signed(
-                                    DeviceKeys(
-                                        alice, aliceDevice, setOf(Megolm),
-                                        keysOf(
-                                            Ed25519Key(aliceDevice, "aliceKey"),
-                                            Ed25519Key("HUHU", "buh")
-                                        )
-                                    ), mapOf()
-                                ), Valid(true)
-                            )
-                        )
-                    }
-                    keyStore.updateCrossSigningKeys(alice) {
-                        setOf(
-                            StoredCrossSigningKeys(
-                                Signed(
-                                    CrossSigningKeys(
-                                        userId = alice,
-                                        usage = setOf(CrossSigningKeysUsage.MasterKey),
-                                        keys = keysOf(
-                                            Ed25519Key("AAKey3", "key3")
-                                        )
-                                    ), mapOf()
-                                ), Valid(false)
-                            )
-                        )
-                    }
-                    keyStore.updateDeviceKeys(bob) {
-                        mapOf(
-                            bobDevice to StoredDeviceKeys(
-                                Signed(
-                                    DeviceKeys(
-                                        bob, bobDevice, setOf(Megolm),
-                                        keysOf(
-                                            Ed25519Key(bobDevice, "bobKey"),
-                                            Ed25519Key("HUHU", "buh")
-                                        )
-                                    ), mapOf()
-                                ), Valid(true)
-                            )
-                        )
-                    }
-                    keyStore.updateCrossSigningKeys(bob) {
-                        setOf(
-                            StoredCrossSigningKeys(
-                                Signed(
-                                    CrossSigningKeys(
-                                        userId = bob,
-                                        usage = setOf(CrossSigningKeysUsage.MasterKey),
-                                        keys = keysOf(
-                                            Ed25519Key("BBKey3", "Bkey3")
-                                        )
-                                    ), mapOf()
-                                ), Valid(false)
-                            )
-                        )
-                    }
+            cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
 
-                    freeAfter(OlmSAS.create()) { bobOlmSas ->
-                        cut.handleVerificationStep(
-                            SasAcceptEventContent(
-                                "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
-                                hash = SasHash.Sha256,
-                                keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                                messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                                shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                                relatesTo = null,
-                                transactionId = "t"
-                            ), true
-                        )
-                        cut.handleVerificationStep(
-                            SasKeyEventContent(bobOlmSas.publicKey, relatesTo = null, transactionId = "t"), false
-                        )
-                        cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
+            val alicePublicKey = sendVerificationStepFlow.filterIsInstance<SasKeyEventContent>().first().key
+            bobOlmSas.setTheirPublicKey(alicePublicKey)
 
-                        val alicePublicKey = sendVerificationStepFlow.filterIsInstance<SasKeyEventContent>().first().key
-                        bobOlmSas.setTheirPublicKey(alicePublicKey)
-
-                        var sasMacFromBob: VerificationStep? = null
-                        ComparisonByUser(
-                            listOf(), listOf(),
-                            bob, bobDevice, alice, aliceDevice,
-                            SasMessageAuthenticationCode.HkdfHmacSha256,
-                            null, "t",
-                            bobOlmSas, keyStore
-                        ) { sasMacFromBob = it }.match()
-                        cut.handleVerificationStep(sasMacFromBob.shouldNotBeNull(), false)
-                    }
-                }
-                checkNotAllowedStateChange(
-                    SasAcceptEventContent(
-                        "c",
-                        hash = SasHash.Sha256,
-                        keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                        messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                        shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                        relatesTo = null, transactionId = "t"
-                    ),
-                    SasKeyEventContent("key", null, "t"),
-                )
-                should("check mac and send ${VerificationDoneEventContent::class.simpleName} when correct") {
-                    cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), true)
-                    sendVerificationStepFlow.replayCache shouldContain VerificationDoneEventContent(null, "t")
-                }
-            }
-        }
-        context("current state is ${WaitForMacs::class.simpleName}") {
             var sasMacFromBob: VerificationStep? = null
-            beforeTest {
-                keyStore.updateDeviceKeys(bob) {
-                    mapOf(
-                        bobDevice to StoredDeviceKeys(
-                            Signed(
-                                DeviceKeys(
-                                    bob, bobDevice, setOf(Megolm),
-                                    keysOf(
-                                        Ed25519Key(bobDevice, "bobKey"),
-                                        Ed25519Key("HUHU", "buh")
-                                    )
-                                ), mapOf()
-                            ), Valid(true)
-                        )
-                    )
-                }
-                keyStore.updateCrossSigningKeys(bob) {
-                    setOf(
-                        StoredCrossSigningKeys(
-                            Signed(
-                                CrossSigningKeys(
-                                    userId = bob,
-                                    usage = setOf(CrossSigningKeysUsage.MasterKey),
-                                    keys = keysOf(
-                                        Ed25519Key("AAKey3", "key3")
-                                    )
-                                ), mapOf()
-                            ), Valid(false)
-                        )
-                    )
-                }
+            ComparisonByUser(
+                listOf(), listOf(),
+                bob, bobDevice, alice, aliceDevice,
+                SasMessageAuthenticationCode.HkdfHmacSha256,
+                null, "t",
+                bobOlmSas, keyStore
+            ) { sasMacFromBob = it }.match()
+            cut.handleVerificationStep(sasMacFromBob.shouldNotBeNull(), false)
+        }
+    }
 
-                freeAfter(OlmSAS.create()) { bobOlmSas ->
-                    cut.handleVerificationStep(
-                        SasAcceptEventContent(
-                            "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
-                            hash = SasHash.Sha256,
-                            keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
-                            messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
-                            shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                            relatesTo = null,
-                            transactionId = "t"
-                        ), true
-                    )
-                    cut.handleVerificationStep(
-                        SasKeyEventContent(bobOlmSas.publicKey, relatesTo = null, transactionId = "t"), false
-                    )
-                    cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
-                    cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), true)
-                    cut.state.value shouldBe WaitForMacs
-                    val alicePublicKey = sendVerificationStepFlow.filterIsInstance<SasKeyEventContent>().first().key
+    private suspend fun currentStateIsWaitForMacs(cut: ActiveSasVerificationMethod) {
+        val keyStore = keyStore.await()
+        keyStore.updateDeviceKeys(bob) {
+            mapOf(
+                bobDevice to StoredDeviceKeys(
+                    Signed(
+                        DeviceKeys(
+                            bob, bobDevice, setOf(Megolm),
+                            keysOf(
+                                Ed25519Key(bobDevice, "bobKey"),
+                                Ed25519Key("HUHU", "buh")
+                            )
+                        ), mapOf()
+                    ), Valid(true)
+                )
+            )
+        }
+        keyStore.updateCrossSigningKeys(bob) {
+            setOf(
+                StoredCrossSigningKeys(
+                    Signed(
+                        CrossSigningKeys(
+                            userId = bob,
+                            usage = setOf(CrossSigningKeysUsage.MasterKey),
+                            keys = keysOf(
+                                Ed25519Key("AAKey3", "key3")
+                            )
+                        ), mapOf()
+                    ), Valid(false)
+                )
+            )
+        }
 
-                    bobOlmSas.setTheirPublicKey(alicePublicKey)
-                    ComparisonByUser(
-                        listOf(), listOf(),
-                        bob, bobDevice, alice, aliceDevice,
-                        SasMessageAuthenticationCode.HkdfHmacSha256,
-                        null, "t",
-                        bobOlmSas, keyStore
-                    ) { sasMacFromBob = it }.match()
-                }
-            }
-            checkNotAllowedStateChange(
+        freeAfter(OlmSAS.create()) { bobOlmSas ->
+            cut.handleVerificationStep(
                 SasAcceptEventContent(
-                    "c",
+                    "4d8Qtr63ZuKgjhdBYdm/tZ9FiNCAAU1ZEc9HoHe6kEE",
                     hash = SasHash.Sha256,
                     keyAgreementProtocol = SasKeyAgreementProtocol.Curve25519HkdfSha256,
                     messageAuthenticationCode = SasMessageAuthenticationCode.HkdfHmacSha256,
                     shortAuthenticationString = setOf(SasMethod.Decimal, SasMethod.Emoji),
-                    relatesTo = null, transactionId = "t"
-                ),
-                SasKeyEventContent("key", null, "t"),
+                    relatesTo = null,
+                    transactionId = "t"
+                ), true
             )
-            should("send ${VerificationDoneEventContent::class.simpleName}") {
-                val sasMacEventContent = sasMacFromBob
-                require(sasMacEventContent is SasMacEventContent)
-                cut.handleVerificationStep(sasMacEventContent, false)
-                sendVerificationStepFlow.replayCache shouldContain VerificationDoneEventContent(null, "t")
-                keyTrustService.trustAndSignKeysCalled.value shouldBe (setOf(
-                    Ed25519Key(bobDevice, "bobKey"),
-                    Ed25519Key("HUHU", "buh"),
-                    Ed25519Key("AAKey3", "key3")
-                ) to bob)
-            }
-            should("cancel when key mismatches") {
-                val sasMacEventContent = sasMacFromBob
-                require(sasMacEventContent is SasMacEventContent)
-                cut.handleVerificationStep(sasMacEventContent.copy(keys = "dino"), false)
-                val result =
-                    sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
-                result.code shouldBe KeyMismatch
-                result.reason shouldBe "keys mac did not match"
-            }
-            should("cancel when it contains mismatched mac") {
-                val sasMacEventContent = sasMacFromBob
-                require(sasMacEventContent is SasMacEventContent)
-                val firstMac = sasMacEventContent.mac.first()
-                cut.handleVerificationStep(
-                    sasMacEventContent.copy(
-                        mac = Keys(sasMacEventContent.mac - firstMac + Ed25519Key(firstMac.id, "dino"))
-                    ), false
-                )
-                val result =
-                    sendVerificationStepFlow.replayCache.filterIsInstance<VerificationCancelEventContent>().first()
-                result.code shouldBe KeyMismatch
-                result.reason shouldBe "macs did not match"
-            }
+            cut.handleVerificationStep(
+                SasKeyEventContent(bobOlmSas.publicKey, relatesTo = null, transactionId = "t"), false
+            )
+            cut.handleVerificationStep(SasKeyEventContent("k", relatesTo = null, transactionId = "t"), true)
+            cut.handleVerificationStep(SasMacEventContent("keys", keysOf(), null, "t"), true)
+            cut.state.value shouldBe WaitForMacs
+            val alicePublicKey = sendVerificationStepFlow.filterIsInstance<SasKeyEventContent>().first().key
+
+            bobOlmSas.setTheirPublicKey(alicePublicKey)
+            ComparisonByUser(
+                listOf(), listOf(),
+                bob, bobDevice, alice, aliceDevice,
+                SasMessageAuthenticationCode.HkdfHmacSha256,
+                null, "t",
+                bobOlmSas, keyStore
+            ) { sasMacFromBob = it }.match()
         }
     }
-})
+}

@@ -20,7 +20,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class PushApiClientTest {
+class PushApiClientTest : Logged {
 
     @Test
     fun shouldGetPushers() = runTest {

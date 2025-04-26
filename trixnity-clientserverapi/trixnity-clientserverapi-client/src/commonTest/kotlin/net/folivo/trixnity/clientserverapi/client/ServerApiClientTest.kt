@@ -17,7 +17,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class ServerApiClientTest {
+class ServerApiClientTest : Logged {
     @Test
     fun shouldGetVersions() = runTest {
         val response = GetVersions.Response(

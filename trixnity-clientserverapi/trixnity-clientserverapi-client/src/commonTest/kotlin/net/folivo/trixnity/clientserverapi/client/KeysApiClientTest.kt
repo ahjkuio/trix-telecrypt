@@ -24,7 +24,7 @@ import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class KeysApiClientTest {
+class KeysApiClientTest : Logged {
 
     private val alice = UserId("@alice:example.com")
 
