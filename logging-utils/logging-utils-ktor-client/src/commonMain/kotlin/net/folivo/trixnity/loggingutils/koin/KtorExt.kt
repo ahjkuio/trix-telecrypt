@@ -12,7 +12,12 @@ fun <T : HttpClientEngineConfig> HttpClientConfig<T>.installTrixnityLogging(
 ) {
     install(Logging) {
         logger = TrixnityKtorLogger(log)
-        level = LogLevel.ALL
+
+        // TODO
+        // All cannot be enabled because
+        //   - OkHttp format is too stupid to correctly encode utf8 and fails on js and native
+        //   - Default format is too stupid to correctly be parseable as JSON and we get wild errors in the pipeline
+        level = LogLevel.HEADERS
         sanitizeHeader { header -> header == HttpHeaders.Authorization }
 
         configure()

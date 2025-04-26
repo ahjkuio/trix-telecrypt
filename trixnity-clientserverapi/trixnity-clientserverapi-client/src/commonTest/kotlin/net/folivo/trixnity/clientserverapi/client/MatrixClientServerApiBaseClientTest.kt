@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.engine.mock.*
+import io.ktor.client.plugins.*
 import io.ktor.http.*
 import io.ktor.http.ContentType.*
 import io.ktor.http.HttpMethod.Companion.Post
@@ -300,6 +301,11 @@ class MatrixClientServerApiBaseClientTest : Logged {
                     }
                 }
             },
+            httpClientConfig = {
+                install(SaveBodyPlugin) {
+                    disabled = true
+                }
+            },
             json = json,
             eventContentSerializerMappings = mappings,
         )
@@ -585,6 +591,11 @@ class MatrixClientServerApiBaseClientTest : Logged {
 
                         else -> respond("404 NOT_FOUND", HttpStatusCode.NotFound)
                     }
+                }
+            },
+            httpClientConfig = {
+                install(SaveBodyPlugin) {
+                    disabled = true
                 }
             },
             onLogout = { onLogout = it },
