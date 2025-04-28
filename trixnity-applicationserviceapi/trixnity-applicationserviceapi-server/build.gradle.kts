@@ -35,7 +35,7 @@ kotlin {
                 implementation(libs.ktor.server.testHost)
                 implementation(libs.kotest.assertions.core)
                 implementation(libs.kotlinx.coroutines.test)
-                implementation(projects.loggingUtils.loggingUtilsTest)
+                implementation(projects.trixnityTestUtils)
             }
         }
     }

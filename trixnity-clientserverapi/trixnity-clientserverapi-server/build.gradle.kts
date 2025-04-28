@@ -39,7 +39,7 @@ kotlin {
 
                 implementation(libs.kotest.assertions.core)
 
-                implementation(projects.loggingUtils.loggingUtilsTest)
+                implementation(projects.trixnityTestUtils)
             }
         }
     }

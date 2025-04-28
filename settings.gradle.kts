@@ -33,11 +33,12 @@ include(
     "trixnity-client:trixnity-client-repository-room",
 )
 include("trixnity-applicationservice")
+include("trixnity-test-utils")
 include("ktor-test-utils")
+
 include("logging-utils:logging-utils-common")
 include("logging-utils:logging-utils-koin")
 include("logging-utils:logging-utils-ktor-client")
-include("logging-utils:logging-utils-test")
 
 buildCache {
     local {

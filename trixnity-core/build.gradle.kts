@@ -30,7 +30,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.kotest.assertions.core)
 
-                implementation(projects.loggingUtils.loggingUtilsTest)
+                implementation(projects.trixnityTestUtils)
             }
         }
     }
