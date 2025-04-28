@@ -11,11 +11,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.core.MatrixServerException
 import net.folivo.trixnity.core.model.UserId
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
 import kotlin.test.fail
 
-class ServerDiscoveryTest : Logged {
+class ServerDiscoveryTest : TrixnityBaseTest() {
 
     fun CoroutineScope.scopedMockEngine(config: MockEngineConfig.() -> Unit): HttpClientEngine =
         MockEngine.create {

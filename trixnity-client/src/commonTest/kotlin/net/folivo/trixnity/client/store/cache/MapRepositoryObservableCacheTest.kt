@@ -8,17 +8,17 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.flatten
 import net.folivo.trixnity.client.store.repository.InMemoryMapRepository
 import net.folivo.trixnity.client.store.repository.RepositoryTransactionManager
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.measureTimedValue
 
-class MapRepositoryObservableCacheTest : Logged {
+class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
 
     private val testScope = TestScope()
     private val clock = testScope.TestClock()

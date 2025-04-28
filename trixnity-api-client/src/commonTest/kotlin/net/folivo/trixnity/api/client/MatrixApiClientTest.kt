@@ -1,6 +1,5 @@
 package net.folivo.trixnity.api.client
 
-import io.github.oshai.kotlinlogging.Level
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
@@ -19,17 +18,12 @@ import net.folivo.trixnity.core.HttpMethod
 import net.folivo.trixnity.core.HttpMethodType.GET
 import net.folivo.trixnity.core.HttpMethodType.POST
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.Logged
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class MatrixApiClientTest : Logged {
-
-    override val packageLogLevels = mapOf(
-        "net.folivo.trixnity" to Level.TRACE
-    )
-
+class MatrixApiClientTest : TrixnityBaseTest() {
     private val json = createMatrixEventJson()
 
     @Serializable

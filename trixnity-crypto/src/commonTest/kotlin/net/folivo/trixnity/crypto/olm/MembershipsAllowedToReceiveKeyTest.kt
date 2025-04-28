@@ -3,10 +3,10 @@ package net.folivo.trixnity.crypto.olm
 import io.kotest.matchers.shouldBe
 import net.folivo.trixnity.core.model.events.m.room.HistoryVisibilityEventContent.HistoryVisibility
 import net.folivo.trixnity.core.model.events.m.room.Membership
-import net.folivo.trixnity.crypto.Logged
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class MembershipsAllowedToReceiveKeyTest : Logged {
+class MembershipsAllowedToReceiveKeyTest : TrixnityBaseTest() {
 
     @Test
     fun `allow JOIN when HistoryVisibility JOINED`() {

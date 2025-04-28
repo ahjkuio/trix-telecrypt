@@ -1,12 +1,12 @@
 package net.folivo.trixnity.core.model.events.m.room
 
 import io.kotest.matchers.shouldBe
-import net.folivo.trixnity.core.Logged
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.events.m.RelatesTo
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class RoomMessageEventContentTest : Logged {
+class RoomMessageEventContentTest : TrixnityBaseTest() {
 
     @Test
     fun shouldNotStripFallbackWhenTheMessageIsNoReply() {

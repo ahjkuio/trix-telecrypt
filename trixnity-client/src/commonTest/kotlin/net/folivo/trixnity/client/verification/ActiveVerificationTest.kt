@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.deferredLazy
 import net.folivo.trixnity.client.getInMemoryKeyStore
 import net.folivo.trixnity.client.mocks.KeyTrustServiceMock
@@ -23,9 +22,10 @@ import net.folivo.trixnity.core.model.events.m.key.verification.VerificationMeth
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationMethod.Unknown
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStartEventContent.SasStartEventContent
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class ActiveVerificationTest : Logged {
+class ActiveVerificationTest : TrixnityBaseTest() {
     
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"

@@ -5,17 +5,17 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.core.model.events.m.key.verification.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationCancelEventContent.Code
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class UtilsTest : Logged {
+class UtilsTest : TrixnityBaseTest() {
     
     private val testScope = TestScope().apply { 
         advanceTimeBy(10.days)

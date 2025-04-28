@@ -1,14 +1,14 @@
 package net.folivo.trixnity.core.serialization.keys
 
 import kotlinx.serialization.json.Json
-import net.folivo.trixnity.core.Logged
 import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class SignedSerializerTest : Logged {
+class SignedSerializerTest : TrixnityBaseTest() {
 
     private val json = Json {
         ignoreUnknownKeys = true

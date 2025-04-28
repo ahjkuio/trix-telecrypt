@@ -8,12 +8,12 @@ import kotlinx.serialization.json.encodeToJsonElement
 import net.folivo.trixnity.core.model.events.m.crosssigning.UserSigningKeyEventContent
 import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventContent
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.crypto.Logged
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.random.Random
 import kotlin.test.Test
 
-class KeySecretUtilsTest : Logged {
+class KeySecretUtilsTest : TrixnityBaseTest() {
 
     private val json = createMatrixEventJson()
 

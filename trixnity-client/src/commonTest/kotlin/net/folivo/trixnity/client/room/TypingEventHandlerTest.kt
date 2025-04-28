@@ -3,15 +3,15 @@ package net.folivo.trixnity.client.room
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.ClientEvent.EphemeralEvent
 import net.folivo.trixnity.core.model.events.m.TypingEventContent
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class TypingEventHandlerTest : Logged {
+class TypingEventHandlerTest : TrixnityBaseTest() {
     private val room1 = RoomId("room1", "localhost")
     private val room2 = RoomId("room2", "localhost")
 

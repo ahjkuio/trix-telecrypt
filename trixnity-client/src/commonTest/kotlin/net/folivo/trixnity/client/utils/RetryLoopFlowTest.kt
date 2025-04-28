@@ -8,14 +8,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.utils.RetryLoopFlowState.*
 import net.folivo.trixnity.clientserverapi.client.SyncState
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-class RetryLoopFlowTest : Logged {
+class RetryLoopFlowTest : TrixnityBaseTest() {
 
     @Test
     fun `retryLoopFlow » requested state » RUN `() = runTest {

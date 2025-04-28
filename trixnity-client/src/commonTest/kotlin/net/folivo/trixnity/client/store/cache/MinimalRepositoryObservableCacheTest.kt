@@ -2,18 +2,19 @@ package net.folivo.trixnity.client.store.cache
 
 import io.kotest.matchers.collections.shouldBeOneOf
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.store.repository.InMemoryMinimalRepository
 import net.folivo.trixnity.client.store.repository.RepositoryTransactionManager
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class MinimalRepositoryObservableCacheTest : Logged {
+class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     
     private val testScope = TestScope()
     

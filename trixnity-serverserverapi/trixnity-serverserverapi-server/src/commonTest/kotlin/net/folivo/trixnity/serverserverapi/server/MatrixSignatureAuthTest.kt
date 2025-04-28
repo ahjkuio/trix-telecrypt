@@ -23,9 +23,10 @@ import net.folivo.trixnity.core.MatrixEndpoint
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.serialization.createDefaultEventContentSerializerMappings
 import net.folivo.trixnity.core.serialization.createMatrixDataUnitJson
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class MatrixSignatureAuthTest : Logged {
+class MatrixSignatureAuthTest : TrixnityBaseTest() {
     private val json = createMatrixDataUnitJson({ "3" })
     private val mapping = createDefaultEventContentSerializerMappings()
 

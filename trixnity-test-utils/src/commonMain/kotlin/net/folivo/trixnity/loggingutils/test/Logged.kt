@@ -67,3 +67,16 @@ interface Logged {
         )
     }
 }
+
+interface TrixnityLogged : Logged {
+
+    val trixnityLogLevel: Level
+        get() = Level.TRACE
+
+    override val packageLogLevels: Map<String, Level>
+        get() = mapOf("net.folivo.trixnity" to trixnityLogLevel)
+}
+
+open class TrixnityBaseTest : TrixnityLogged {
+
+}

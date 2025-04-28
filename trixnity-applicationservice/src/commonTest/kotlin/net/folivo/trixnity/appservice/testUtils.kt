@@ -76,10 +76,3 @@ class TestApplicationServiceEventTxnService :
     }
 
 }
-
-interface Logged : TestLogged {
-    override val packageLogLevels: Map<String, Level>
-        get() = mapOf(
-            "net.folivo.trixnity" to Level.TRACE
-        )
-}

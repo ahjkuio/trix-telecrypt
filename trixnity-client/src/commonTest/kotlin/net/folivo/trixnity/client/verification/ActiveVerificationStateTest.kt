@@ -2,15 +2,15 @@ package net.folivo.trixnity.client.verification
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.verification.ActiveVerificationState.Ready
 import net.folivo.trixnity.client.verification.ActiveVerificationState.TheirRequest
 import net.folivo.trixnity.core.model.events.m.key.verification.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationMethod.Sas
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStartEventContent.SasStartEventContent
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class ActiveVerificationStateTest : Logged {
+class ActiveVerificationStateTest : TrixnityBaseTest() {
 
     @Test
     fun `TheirRequest » ready » send VerificationReadyEventContent`() = runTest {

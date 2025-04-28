@@ -14,10 +14,11 @@ import net.folivo.trixnity.client.store.repository.RoomOutboxMessageRepository
 import net.folivo.trixnity.client.store.repository.RoomOutboxMessageRepositoryKey
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent.TextBased.Text
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 
-class RoomOutboxMessageStoreTest : Logged {
+class RoomOutboxMessageStoreTest : TrixnityBaseTest() {
     
     private val room = RoomId("room", "server")
  

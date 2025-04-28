@@ -1,15 +1,15 @@
 package net.folivo.trixnity.core.serialization.keys
 
 import kotlinx.serialization.json.Json
-import net.folivo.trixnity.core.Logged
 import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.model.keys.Signatures
 import net.folivo.trixnity.core.model.keys.keysOf
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class SignaturesSerializerTest : Logged {
+class SignaturesSerializerTest : TrixnityBaseTest() {
 
     private val json = Json
 

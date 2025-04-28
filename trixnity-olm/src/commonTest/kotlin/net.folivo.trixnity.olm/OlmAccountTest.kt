@@ -13,9 +13,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class OlmAccountTest : Logged {
+class OlmAccountTest : TrixnityBaseTest() {
     @Test
     fun create_shouldCreateAndVerify() = runTest {
         val account = OlmAccount.create()

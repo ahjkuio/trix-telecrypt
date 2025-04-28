@@ -10,11 +10,11 @@ import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventConten
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.keys.keysOf
-import net.folivo.trixnity.crypto.Logged
 import net.folivo.trixnity.crypto.mocks.OlmEncryptionServiceMock
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class OlmDecrypterTest : Logged {
+class OlmDecrypterTest : TrixnityBaseTest() {
 
     private val olmEncryptionServiceMock = OlmEncryptionServiceMock()
     private val subscriberReceived = mutableListOf<DecryptedOlmEventContainer>()

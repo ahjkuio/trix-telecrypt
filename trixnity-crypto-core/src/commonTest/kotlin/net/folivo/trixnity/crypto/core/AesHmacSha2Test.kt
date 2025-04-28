@@ -3,10 +3,11 @@ package net.folivo.trixnity.crypto.core
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.random.Random
 import kotlin.test.Test
 
-class AesHmacSha2Test : Logged {
+class AesHmacSha2Test : TrixnityBaseTest() {
     private val key = ByteArray(32) { (it + 1).toByte() }
     private val nonce = ByteArray(8) { (it + 1).toByte() }
     private val initialisationVector = nonce + ByteArray(8)

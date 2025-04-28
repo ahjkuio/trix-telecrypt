@@ -3,15 +3,15 @@ package net.folivo.trixnity.client.user
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.ClientEvent.EphemeralEvent
 import net.folivo.trixnity.core.model.events.m.Presence
 import net.folivo.trixnity.core.model.events.m.PresenceEventContent
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class PresenceEventHandlerTest : Logged {
+class PresenceEventHandlerTest : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "localhost")
     private val bob = UserId("bob", "localhost")

@@ -9,9 +9,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class OlmOutboundGroupSessionTest : Logged {
+class OlmOutboundGroupSessionTest : TrixnityBaseTest() {
 
     @Test
     fun createOutboundSession() = runTest {

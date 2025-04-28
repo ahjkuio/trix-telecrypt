@@ -6,14 +6,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.flatten
 import net.folivo.trixnity.client.store.repository.InMemoryFullRepository
 import net.folivo.trixnity.client.store.repository.NoOpRepositoryTransactionManager
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class FullRepositoryObservableCacheTest : Logged {
+class FullRepositoryObservableCacheTest : TrixnityBaseTest() {
     data class Entry(
         val key: String,
         val value: String,

@@ -2,12 +2,12 @@ package net.folivo.trixnity.client.store
 
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.*
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.MatrixClientConfiguration
 import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.eventually
@@ -21,10 +21,11 @@ import net.folivo.trixnity.core.model.events.m.RoomKeyRequestEventContent
 import net.folivo.trixnity.core.model.events.m.crosssigning.UserSigningKeyEventContent
 import net.folivo.trixnity.core.model.events.m.secret.SecretKeyRequestEventContent
 import net.folivo.trixnity.crypto.SecretType
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
 
-class KeyStoreTest : Logged {
+class KeyStoreTest : TrixnityBaseTest() {
 
     private val testScope = TestScope()
 

@@ -9,18 +9,17 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Clock
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.store.TransactionManagerImpl
 import net.folivo.trixnity.client.store.repository.NoOpRepositoryTransactionManager
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTimedValue
 
-class ObservableCacheTest : Logged {
+class ObservableCacheTest : TrixnityBaseTest() {
 
     private val testScope = TestScope()
     private val clock = testScope.TestClock()

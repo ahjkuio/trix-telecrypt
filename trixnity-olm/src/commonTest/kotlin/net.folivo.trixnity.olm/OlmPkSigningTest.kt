@@ -4,9 +4,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNot
 import io.kotest.matchers.string.beBlank
 import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class OlmPkSigningTest : Logged {
+class OlmPkSigningTest : TrixnityBaseTest() {
 
     @Test
     fun signing() = runTest {

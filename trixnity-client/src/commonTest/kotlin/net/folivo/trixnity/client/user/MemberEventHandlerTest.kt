@@ -15,9 +15,10 @@ import net.folivo.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
 import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.core.model.keys.Key
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class MemberEventHandlerTest : Logged {
+class MemberEventHandlerTest : TrixnityBaseTest() {
 
     private val roomId = RoomId("room", "localhost")
     private val user1 = UserId("user1", "server")

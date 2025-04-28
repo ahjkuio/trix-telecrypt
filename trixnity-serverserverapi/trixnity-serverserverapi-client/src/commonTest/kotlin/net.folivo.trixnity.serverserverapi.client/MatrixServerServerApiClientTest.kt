@@ -8,10 +8,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import net.folivo.trixnity.core.model.keys.Key
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.testutils.scopedMockEngine
 import kotlin.test.Test
 
-class MatrixServerServerApiClientTest : Logged {
+class MatrixServerServerApiClientTest : TrixnityBaseTest() {
 
     @Test
     fun shouldUseDelegate() = runTest {

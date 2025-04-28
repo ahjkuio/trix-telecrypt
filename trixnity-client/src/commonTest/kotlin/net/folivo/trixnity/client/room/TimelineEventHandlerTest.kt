@@ -31,11 +31,12 @@ import net.folivo.trixnity.core.model.events.UnsignedRoomEventData
 import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.RelationType
 import net.folivo.trixnity.core.model.events.m.room.*
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class TimelineEventHandlerTest : Logged {
+class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val room = RoomId("room", "server")

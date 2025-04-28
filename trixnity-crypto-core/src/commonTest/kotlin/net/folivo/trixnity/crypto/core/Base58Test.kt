@@ -1,9 +1,10 @@
 package net.folivo.trixnity.crypto.core
 
 import io.kotest.matchers.shouldBe
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class Base58Test : Logged {
+class Base58Test : TrixnityBaseTest() {
 
     // Tests from https://github.com/bitcoin/bitcoin/blob/master/src/test/data/base58_encode_decode.json
     private val testVectors = mapOf(

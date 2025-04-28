@@ -3,6 +3,7 @@ package net.folivo.trixnity.utils
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.loggingutils.test.Logged
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.PipedInputStream
@@ -11,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.time.Duration.Companion.milliseconds
 
-class StreamExtensionsTest : Logged {
+class StreamExtensionsTest : TrixnityBaseTest() {
 
     @Test
     fun `OutputStream write » write content from ByteArrayFlow to OutputStream`() = runTest {

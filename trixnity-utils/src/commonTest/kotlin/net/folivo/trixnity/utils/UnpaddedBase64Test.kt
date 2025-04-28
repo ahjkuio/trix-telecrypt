@@ -2,9 +2,10 @@ package net.folivo.trixnity.utils
 
 import io.kotest.matchers.shouldBe
 import net.folivo.trixnity.loggingutils.test.Logged
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class UnpaddedBase64Test : Logged {
+class UnpaddedBase64Test : TrixnityBaseTest() {
     @Test
     fun encodeUnpaddedBase64() {
         "".encodeToByteArray().encodeUnpaddedBase64() shouldBe ""

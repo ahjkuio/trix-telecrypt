@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.loggingutils.test.Logged
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class ByteArrayFlowTest : Logged {
+class ByteArrayFlowTest : TrixnityBaseTest() {
     private val helloBytes = "hello".toByteArray()
     private val helloBytesFlow = flowOf("he".toByteArray(), "llo".toByteArray())
 

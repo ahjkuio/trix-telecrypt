@@ -22,9 +22,10 @@ import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.RelationType
 import net.folivo.trixnity.core.model.events.m.ServerAggregation
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class TimelineEventAggregationTest : Logged {
+class TimelineEventAggregationTest : TrixnityBaseTest() {
 
     private val room = simpleRoom.roomId
 

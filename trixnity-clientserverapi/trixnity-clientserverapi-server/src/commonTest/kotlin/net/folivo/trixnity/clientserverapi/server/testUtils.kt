@@ -19,10 +19,3 @@ inline fun <reified T> ArgMatchersScope.assert(crossinline assertionBlock: (T) -
             }
         },
     )
-
-interface Logged : TestLogged {
-    override val packageLogLevels: Map<String, Level>
-        get() = mapOf(
-            "net.folivo.trixnity" to Level.TRACE
-        )
-}

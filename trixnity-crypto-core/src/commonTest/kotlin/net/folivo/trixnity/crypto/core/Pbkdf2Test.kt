@@ -2,10 +2,11 @@ package net.folivo.trixnity.crypto.core
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
 @OptIn(ExperimentalStdlibApi::class)
-class Pbkdf2Test : Logged {
+class Pbkdf2Test : TrixnityBaseTest() {
 
     @Test
     fun generatePbkdf2Sha512() = runTest {

@@ -32,6 +32,7 @@ import net.folivo.trixnity.core.serialization.createDefaultEventContentSerialize
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
 import net.folivo.trixnity.core.serialization.events.EventContentSerializerMappings
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.Logged as TestLogged
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 
@@ -414,13 +415,6 @@ fun <T> deferredLazy(initializer: suspend () -> T): FunDeferred<T> {
     }
 }
 
-interface Logged : TestLogged {
-    override val packageLogLevels: Map<String, Level>
-        get() = mapOf(
-            "net.folivo.trixnity" to Level.TRACE
-        )
-}
-
 @OptIn(KotestInternal::class)
 suspend fun <T> continually(
     duration: Duration,
@@ -477,7 +471,7 @@ suspend fun getInMemoryRoomUserStore(scope: CoroutineScope):  RoomUserStore = er
 suspend fun getInMemoryMediaCacheMapping(scope: CoroutineScope): MediaCacheMappingStore = error("unsupported")
 suspend fun getInMemoryRoomOutboxMessageStore(scope: CoroutineScope) : RoomOutboxMessageStore = error("unsupported")
 
-open class BaseTest : Logged {
+open class BaseTest : TrixnityBaseTest() {
 
     val testScope = TestScope()
 

@@ -4,7 +4,6 @@ import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.shouldBe
 import io.ktor.util.*
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.Logged
 import net.folivo.trixnity.client.mocks.KeySecretServiceMock
 import net.folivo.trixnity.client.mocks.KeyTrustServiceMock
 import net.folivo.trixnity.client.verification.SelfVerificationMethod.AesHmacSha2RecoveryKey
@@ -14,11 +13,12 @@ import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventConte
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
 import net.folivo.trixnity.crypto.core.generatePbkdf2Sha512
 import net.folivo.trixnity.crypto.key.encodeRecoveryKey
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 
-class SelfVerificationMethodTest : Logged {
+class SelfVerificationMethodTest : TrixnityBaseTest() {
     private val keySecretServiceMock = KeySecretServiceMock()
     private val keyTrustServiceMock = KeyTrustServiceMock()
 

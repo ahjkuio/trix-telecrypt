@@ -5,12 +5,12 @@ import io.kotest.matchers.shouldBe
 import io.ktor.util.*
 import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2
-import net.folivo.trixnity.crypto.Logged
 import net.folivo.trixnity.crypto.core.generatePbkdf2Sha512
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.random.Random
 import kotlin.test.Test
 
-class RecoveryKeyUtilsTest : Logged {
+class RecoveryKeyUtilsTest : TrixnityBaseTest() {
     private val curve25519Key = listOf(
         0x77, 0x07, 0x6D, 0x0A, 0x73, 0x18, 0xA5, 0x7D,
         0x3C, 0x16, 0xC1, 0x72, 0x51, 0xB2, 0x66, 0x45,

@@ -25,15 +25,15 @@ import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.model.keys.Signed
 import net.folivo.trixnity.core.model.keys.keysOf
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.crypto.Logged
 import net.folivo.trixnity.crypto.olm.getOlmPublicKeys
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.olm.OlmAccount
 import net.folivo.trixnity.olm.OlmPkSigning
 import net.folivo.trixnity.olm.freeAfter
 import kotlin.test.AfterTest
 import kotlin.test.Test
 
-class SignServiceTest : Logged {
+class SignServiceTest : TrixnityBaseTest() {
     
     val json = createMatrixEventJson()
     lateinit var aliceSigningAccount: OlmAccount

@@ -10,10 +10,11 @@ import net.folivo.trixnity.client.store.cache.ObservableCacheStatisticCollector
 import net.folivo.trixnity.client.store.repository.InMemoryRoomRepository
 import net.folivo.trixnity.client.store.repository.RoomRepository
 import net.folivo.trixnity.core.model.RoomId
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 
-class RoomStoreTest : Logged {
+class RoomStoreTest : TrixnityBaseTest() {
     
     private val testScope = TestScope()
     
