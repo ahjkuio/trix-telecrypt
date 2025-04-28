@@ -1,7 +1,8 @@
 package net.folivo.trixnity.loggingutils.test
 
 import io.github.oshai.kotlinlogging.*
-import net.folivo.trixnity.loggingutils.supportsQualifiedName
+
+expect val supportsQualifiedName: Boolean
 
 fun isClassName(input: String): Boolean =
     input.count { it == '.' } == 0

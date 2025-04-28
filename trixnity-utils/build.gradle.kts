@@ -20,8 +20,7 @@ kotlin {
                 api(libs.ktor.utils)
                 api(libs.kotlinx.coroutines.core)
                 api(libs.okio)
-
-                implementation(projects.loggingUtils.loggingUtilsCommon)
+                api(libs.oshai.logging)
             }
         }
         jsMain {

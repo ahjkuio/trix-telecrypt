@@ -19,8 +19,6 @@ kotlin {
     addAndroidTarget()
     addNativeAppleTargets()
 
-    val directTargets = desktopTargets + jsTarget
-
     sourceSets {
         val commonMain by getting
         val directMain by creating {
@@ -35,16 +33,22 @@ kotlin {
         val androidMain by getting {
             dependsOn(logbackMain)
         }
+        val nativeDesktopMain by creating {
+            dependsOn(directMain)
+        }
+        val jsMain by getting {
+            dependsOn(directMain)
+        }
 
-        directTargets.forEach {
+        desktopTargets.forEach {
             getByName("${it.targetName}Main") {
-                dependsOn(directMain)
+                dependsOn(nativeDesktopMain)
             }
         }
 
         commonMain.dependencies {
             implementation(kotlin("test"))
-            api(projects.loggingUtils.loggingUtilsCommon)
+            api(libs.oshai.logging)
         }
 
         logbackMain.dependencies {
