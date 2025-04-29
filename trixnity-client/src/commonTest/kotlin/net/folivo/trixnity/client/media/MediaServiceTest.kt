@@ -18,8 +18,8 @@ import net.folivo.trixnity.client.getInMemoryServerDataStore
 import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.store.MediaCacheMapping
 import net.folivo.trixnity.core.model.events.m.room.EncryptedFile
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
-import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.utils.decodeUnpaddedBase64Bytes
 import net.folivo.trixnity.utils.toByteArray

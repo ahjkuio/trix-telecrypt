@@ -46,7 +46,7 @@ import net.folivo.trixnity.crypto.mocks.OlmStoreMock
 import net.folivo.trixnity.crypto.mocks.SignServiceMock
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService.*
 import net.folivo.trixnity.crypto.sign.VerifyResult
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.olm.*
 import net.folivo.trixnity.olm.OlmMessage.OlmMessageType
 import kotlin.test.AfterTest

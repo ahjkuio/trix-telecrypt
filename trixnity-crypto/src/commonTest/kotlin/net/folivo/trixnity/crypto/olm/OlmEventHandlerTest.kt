@@ -37,7 +37,7 @@ import net.folivo.trixnity.crypto.mocks.OlmDecrypterMock
 import net.folivo.trixnity.crypto.mocks.OlmEventHandlerRequestHandlerMock
 import net.folivo.trixnity.crypto.mocks.OlmStoreMock
 import net.folivo.trixnity.crypto.mocks.SignServiceMock
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.olm.*
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds

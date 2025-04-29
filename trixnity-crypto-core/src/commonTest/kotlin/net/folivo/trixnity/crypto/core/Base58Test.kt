@@ -1,7 +1,7 @@
 package net.folivo.trixnity.crypto.core
 
 import io.kotest.matchers.shouldBe
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.test.Test
 
 class Base58Test : TrixnityBaseTest() {

@@ -26,9 +26,9 @@ import net.folivo.trixnity.core.serialization.createDefaultEventContentSerialize
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
 import net.folivo.trixnity.core.serialization.events.EventContentSerializerMappings
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
-import net.folivo.trixnity.loggingutils.test.scheduleSetup
-import net.folivo.trixnity.loggingutils.test.testClock
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.scheduleSetup
+import net.folivo.trixnity.test.utils.testClock
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.scopedMockEngineWithEndpoints
 import kotlin.reflect.KClass

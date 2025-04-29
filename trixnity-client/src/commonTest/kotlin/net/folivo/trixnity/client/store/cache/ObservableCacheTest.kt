@@ -9,9 +9,9 @@ import kotlinx.coroutines.flow.*
 import kotlinx.datetime.Clock
 import net.folivo.trixnity.client.store.TransactionManagerImpl
 import net.folivo.trixnity.client.store.repository.NoOpRepositoryTransactionManager
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
-import net.folivo.trixnity.loggingutils.test.runTest
-import net.folivo.trixnity.loggingutils.test.testClock
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.runTest
+import net.folivo.trixnity.test.utils.testClock
 import kotlin.test.Test
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds

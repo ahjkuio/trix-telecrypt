@@ -2,7 +2,7 @@ package net.folivo.trixnity.crypto.core
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.test.Test
 
 class HmacSha256Test : TrixnityBaseTest() {

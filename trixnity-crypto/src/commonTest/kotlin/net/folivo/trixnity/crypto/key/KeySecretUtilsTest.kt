@@ -9,7 +9,7 @@ import net.folivo.trixnity.core.model.events.m.crosssigning.UserSigningKeyEventC
 import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventContent
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.random.Random
 import kotlin.test.Test
 

@@ -15,8 +15,8 @@ import net.folivo.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
 import net.folivo.trixnity.core.model.events.m.room.CreateEventContent
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.events.m.room.TombstoneEventContent
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
-import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.runTest
 import kotlin.test.Test
 
 class TimelineTest : TrixnityBaseTest() {

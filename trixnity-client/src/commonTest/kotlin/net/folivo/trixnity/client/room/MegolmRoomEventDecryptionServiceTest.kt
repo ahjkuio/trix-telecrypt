@@ -27,8 +27,8 @@ import net.folivo.trixnity.core.model.keys.KeyValue.Ed25519KeyValue
 import net.folivo.trixnity.core.model.keys.RoomKeyBackupAuthData
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService.DecryptMegolmError
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
-import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.runTest
 import kotlin.test.Test
 
 class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {

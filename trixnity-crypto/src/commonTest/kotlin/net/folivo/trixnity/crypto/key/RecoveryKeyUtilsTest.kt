@@ -6,7 +6,7 @@ import io.ktor.util.*
 import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2
 import net.folivo.trixnity.crypto.core.generatePbkdf2Sha512
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.random.Random
 import kotlin.test.Test
 

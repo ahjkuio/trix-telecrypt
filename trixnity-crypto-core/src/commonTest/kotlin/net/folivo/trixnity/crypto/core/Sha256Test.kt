@@ -4,7 +4,7 @@ import io.kotest.matchers.shouldBe
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.utils.toByteArrayFlow
 import kotlin.test.Test
 

@@ -2,7 +2,7 @@ package net.folivo.trixnity.utils
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.PipedInputStream

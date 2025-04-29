@@ -1,4 +1,4 @@
-package net.folivo.trixnity.loggingutils.test
+package net.folivo.trixnity.test.utils
 
 import io.github.oshai.kotlinlogging.Level
 

@@ -1,6 +1,3 @@
-import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
-import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSetTree
-
 plugins {
     id("com.android.library")
     kotlin("multiplatform")
@@ -12,7 +9,7 @@ kotlin {
     jvmToolchain()
     applyDefaultHierarchyTemplate()
 
-    val jsTarget = addJsTarget(rootDir)
+    addJsTarget(rootDir)
     val desktopTargets = addNativeDesktopTargets()
 
     addJvmTarget()
@@ -54,7 +51,7 @@ kotlin {
         }
 
         logbackMain.dependencies {
-            implementation("org.slf4j:slf4j-api:2.0.17")
+            implementation(libs.slf4j.api)
             implementation(libs.logback.classic)
         }
 
@@ -69,7 +66,7 @@ kotlin {
 }
 
 android {
-    namespace = "net.folivo.trixnity.loggingutils.test"
+    namespace = "net.folivo.trixnity.test.utils"
     compileSdk = libs.versions.androidTargetSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.androidMinSdk.get().toInt()
@@ -77,15 +74,5 @@ android {
     compileOptions {
         sourceCompatibility = kotlinJvmTarget
         targetCompatibility = kotlinJvmTarget
-    }
-    /*
-    @Suppress("UnstableApiUsage")
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
-
-     */
-    packaging {
-      //  resources.excludes.add("META-INF/INDEX.LIST")
     }
 }

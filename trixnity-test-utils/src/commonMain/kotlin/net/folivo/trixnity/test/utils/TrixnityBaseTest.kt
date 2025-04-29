@@ -1,4 +1,4 @@
-package net.folivo.trixnity.loggingutils.test
+package net.folivo.trixnity.test.utils
 
 open class TrixnityBaseTest: TrixnityLoggedTest, CoroutineTest {
     override val testScope = CoroutineTestScope()

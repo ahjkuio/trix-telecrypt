@@ -1,7 +1,7 @@
 package net.folivo.trixnity.utils
 
 import io.kotest.matchers.string.shouldHaveLength
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.random.Random
 import kotlin.test.Test
 

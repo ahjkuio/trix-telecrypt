@@ -2,7 +2,7 @@ package net.folivo.trixnity.olm
 
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.test.Test
 
 class OlmVersionTest : TrixnityBaseTest() {

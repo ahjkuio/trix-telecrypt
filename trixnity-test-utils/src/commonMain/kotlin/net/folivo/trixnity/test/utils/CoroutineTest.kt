@@ -1,4 +1,4 @@
-package net.folivo.trixnity.loggingutils.test
+package net.folivo.trixnity.test.utils
 
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext

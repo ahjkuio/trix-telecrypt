@@ -1,7 +1,7 @@
 package net.folivo.trixnity.crypto.core
 
 import io.kotest.matchers.shouldNotBe
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFalse

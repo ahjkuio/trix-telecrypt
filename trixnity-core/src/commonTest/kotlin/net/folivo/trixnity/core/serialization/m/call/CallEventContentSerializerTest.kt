@@ -13,7 +13,7 @@ import net.folivo.trixnity.core.model.events.m.call.Purpose
 import net.folivo.trixnity.core.model.events.m.call.StreamMetadata
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.trimToFlatJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

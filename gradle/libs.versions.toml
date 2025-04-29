@@ -36,6 +36,7 @@ androidxSqlite = "2.5.0-rc03" # https://developer.android.com/jetpack/androidx/r
 
 ### logging ###
 oshaiKotlinLogging = "7.0.5" # https://github.com/oshai/kotlin-logging/releases
+slf4j = "2.0.17" # https://github.com/qos-ch/slf4j/releases
 logback = "1.5.18" # https://github.com/qos-ch/logback/tags
 jansi = "2.4.1" # https://github.com/fusesource/jansi/releases
 
@@ -120,7 +121,7 @@ hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 ### logging ###
 oshai-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "oshaiKotlinLogging" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
-jansi = { module = "org.fusesource.jansi:jansi", version.ref = "jansi" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 
 ### testing ###
 kotest-common = { module = "io.kotest:kotest-common", version.ref = "kotest" }

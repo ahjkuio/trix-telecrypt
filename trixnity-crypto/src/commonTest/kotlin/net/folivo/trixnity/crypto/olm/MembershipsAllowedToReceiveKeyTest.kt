@@ -3,7 +3,7 @@ package net.folivo.trixnity.crypto.olm
 import io.kotest.matchers.shouldBe
 import net.folivo.trixnity.core.model.events.m.room.HistoryVisibilityEventContent.HistoryVisibility
 import net.folivo.trixnity.core.model.events.m.room.Membership
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.test.Test
 
 class MembershipsAllowedToReceiveKeyTest : TrixnityBaseTest() {

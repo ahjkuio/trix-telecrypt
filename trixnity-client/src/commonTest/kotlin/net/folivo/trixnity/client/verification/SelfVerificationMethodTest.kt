@@ -12,8 +12,8 @@ import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventConte
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
 import net.folivo.trixnity.crypto.core.generatePbkdf2Sha512
 import net.folivo.trixnity.crypto.key.encodeRecoveryKey
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
-import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertNotNull

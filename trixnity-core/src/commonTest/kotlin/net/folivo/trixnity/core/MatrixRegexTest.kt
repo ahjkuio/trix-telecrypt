@@ -5,7 +5,7 @@ import io.kotest.matchers.shouldNotBe
 import io.ktor.http.*
 import net.folivo.trixnity.core.MatrixRegex.findMentions
 import net.folivo.trixnity.core.model.*
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.test.fail
 
