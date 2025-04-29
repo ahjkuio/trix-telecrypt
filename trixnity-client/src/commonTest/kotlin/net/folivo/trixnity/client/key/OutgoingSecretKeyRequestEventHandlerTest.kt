@@ -41,6 +41,7 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
+import net.folivo.trixnity.loggingutils.test.*
 import net.folivo.trixnity.olm.OlmPkDecryption
 import net.folivo.trixnity.olm.OlmPkSigning
 import net.folivo.trixnity.olm.freeAfter
@@ -52,7 +53,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
+class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest2() {
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
     private val aliceDevice = "ALICEDEVICE"
@@ -74,7 +75,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
         keyStore,
         globalAccountDataStore,
         CurrentSyncState(currentSyncState),
-        testScope.TestClock()
+        testScope.testClock
     )
 
     private val encryptedEvent = ToDeviceEvent(
@@ -84,35 +85,26 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
         ), bob
     )
 
-    private val crossSigningPublicKey: FunDeferred<String>
-    private val crossSigningPrivateKey: FunDeferred<String>
+    private val _crossSigningKeys by suspendLazy { freeAfter(OlmPkSigning.create(null)) { it.publicKey to it.privateKey } }
+    private val crossSigningPublicKey by suspendLazy { _crossSigningKeys.first }
+    private val crossSigningPrivateKey by suspendLazy { _crossSigningKeys.second }
 
-    private val keyBackupPublicKey: FunDeferred<String>
-    private val keyBackupPrivateKey: FunDeferred<String>
-
-    init {
-        val crossSigningKeys = deferredLazy { freeAfter(OlmPkSigning.create(null)) { it.publicKey to it.privateKey } }
-        val backupKeys = deferredLazy { freeAfter(OlmPkDecryption.create(null)) { it.publicKey to it.privateKey } }
-
-        crossSigningPublicKey = deferredLazy { crossSigningKeys().first }
-        crossSigningPrivateKey = deferredLazy { crossSigningKeys().second }
-
-        keyBackupPublicKey = deferredLazy { backupKeys().first }
-        keyBackupPrivateKey = deferredLazy { backupKeys().second }
-    }
+    private val _backupKeys by suspendLazy { freeAfter(OlmPkDecryption.create(null)) { it.publicKey to it.privateKey } }
+    private val keyBackupPublicKey by suspendLazy { _backupKeys.first }
+    private val keyBackupPrivateKey by suspendLazy { _backupKeys.second }
 
     private val aliceDevice2Key = Key.Ed25519Key(aliceDevice, "aliceDevice2KeyValue")
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » ignore when request was never made`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » ignore when request was never made`() = runTest {
         setDeviceKeys(true)
-        setCrossSigningKeys(crossSigningPublicKey())
+        setCrossSigningKeys(crossSigningPublicKey)
         val secretEvent = GlobalAccountDataEvent(UserSigningKeyEventContent(mapOf()))
         globalAccountDataStore.save(secretEvent)
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                    SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
@@ -123,11 +115,11 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » ignore when sender device id cannot be found`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » ignore when sender device id cannot be found`() = runTest {
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                    SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
@@ -138,13 +130,13 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » ignore when sender was not requested`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » ignore when sender was not requested`() = runTest {
         setDeviceKeys(true)
         setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf("OTHER_DEVICE"))
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                    SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
@@ -155,12 +147,12 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » ignore when sender is not trusted`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » ignore when sender is not trusted`() = runTest {
         setDeviceKeys(false)
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                    SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
@@ -172,10 +164,10 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
 
     @Test
     fun `handleOutgoingKeyRequestAnswer » ignore when public key of cross signing secret cannot be generated`() =
-        runTestWithSetup {
+        runTest {
             setDeviceKeys(true)
             setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf(aliceDevice))
-            setCrossSigningKeys(crossSigningPublicKey())
+            setCrossSigningKeys(crossSigningPublicKey)
             cut.handleOutgoingKeyRequestAnswer(
                 DecryptedOlmEventContainer(
                     encryptedEvent, DecryptedOlmEvent(
@@ -191,7 +183,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
 
     @Test
     fun `handleOutgoingKeyRequestAnswer » ignore when public key of key backup secret cannot be retrieved`() =
-        runTestWithSetup {
+        runTest {
             setDeviceKeys(true)
             setRequest(SecretType.M_MEGOLM_BACKUP_V1, setOf(aliceDevice))
             returnRoomKeysVersion(null)
@@ -200,7 +192,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
             cut.handleOutgoingKeyRequestAnswer(
                 DecryptedOlmEventContainer(
                     encryptedEvent, DecryptedOlmEvent(
-                        SecretKeySendEventContent("requestId", keyBackupPrivateKey()),
+                        SecretKeySendEventContent("requestId", keyBackupPrivateKey),
                         alice, keysOf(aliceDevice2Key), alice, keysOf()
                     )
                 )
@@ -212,7 +204,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
 
     @Test
     fun `handleOutgoingKeyRequestAnswer » ignore when public key of cross signing secret does not match`() =
-        runTestWithSetup {
+        runTest {
             setDeviceKeys(true)
             setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf(aliceDevice))
             setCrossSigningKeys(freeAfter(OlmPkSigning.create(null)) { it.publicKey })
@@ -221,7 +213,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
             cut.handleOutgoingKeyRequestAnswer(
                 DecryptedOlmEventContainer(
                     encryptedEvent, DecryptedOlmEvent(
-                        SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                        SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                         alice, keysOf(aliceDevice2Key), alice, keysOf()
                     )
                 )
@@ -233,7 +225,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
 
     @Test
     fun `handleOutgoingKeyRequestAnswer » ignore when public key of key backup secret does not match`() =
-        runTestWithSetup {
+        runTest {
             keyBackup.returnKeyBackupCanBeTrusted = false
             setDeviceKeys(true)
             setRequest(SecretType.M_MEGOLM_BACKUP_V1, setOf(aliceDevice))
@@ -243,7 +235,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
             cut.handleOutgoingKeyRequestAnswer(
                 DecryptedOlmEventContainer(
                     encryptedEvent, DecryptedOlmEvent(
-                        SecretKeySendEventContent("requestId", keyBackupPrivateKey()),
+                        SecretKeySendEventContent("requestId", keyBackupPrivateKey),
                         alice, keysOf(aliceDevice2Key), alice, keysOf()
                     )
                 )
@@ -254,14 +246,14 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
         }
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » ignore when encrypted secret could not be found`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » ignore when encrypted secret could not be found`() = runTest {
         setDeviceKeys(true)
         setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf(aliceDevice))
-        setCrossSigningKeys(crossSigningPublicKey())
+        setCrossSigningKeys(crossSigningPublicKey)
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                    SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
@@ -272,48 +264,48 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » save cross signing secret`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » save cross signing secret`() = runTest {
         setDeviceKeys(true)
         setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf(aliceDevice))
-        setCrossSigningKeys(crossSigningPublicKey())
+        setCrossSigningKeys(crossSigningPublicKey)
         val secretEvent = GlobalAccountDataEvent(UserSigningKeyEventContent(mapOf()))
         globalAccountDataStore.save(secretEvent)
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                    SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
         )
         keyStore.getSecretsFlow().first { it.size == 1 } shouldBe mapOf(
-            SecretType.M_CROSS_SIGNING_USER_SIGNING to StoredSecret(secretEvent, crossSigningPrivateKey())
+            SecretType.M_CROSS_SIGNING_USER_SIGNING to StoredSecret(secretEvent, crossSigningPrivateKey)
         )
     }
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » save cross key backup secret`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » save cross key backup secret`() = runTest {
         keyBackup.returnKeyBackupCanBeTrusted = true
         setDeviceKeys(true)
         setRequest(SecretType.M_MEGOLM_BACKUP_V1, setOf(aliceDevice))
-        returnRoomKeysVersion(keyBackupPublicKey())
+        returnRoomKeysVersion(keyBackupPublicKey)
         val secretEvent = GlobalAccountDataEvent(MegolmBackupV1EventContent(mapOf()))
         globalAccountDataStore.save(secretEvent)
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", keyBackupPrivateKey()),
+                    SecretKeySendEventContent("requestId", keyBackupPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
         )
         keyStore.getSecretsFlow().first { it.size == 1 } shouldBe mapOf(
-            SecretType.M_MEGOLM_BACKUP_V1 to StoredSecret(secretEvent, keyBackupPrivateKey())
+            SecretType.M_MEGOLM_BACKUP_V1 to StoredSecret(secretEvent, keyBackupPrivateKey)
         )
     }
 
     @Test
-    fun `handleOutgoingKeyRequestAnswer » cancel other requests`() = runTestWithSetup {
+    fun `handleOutgoingKeyRequestAnswer » cancel other requests`() = runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -324,19 +316,19 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
         }
         setDeviceKeys(true)
         setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf(aliceDevice, "OTHER_DEVICE"))
-        setCrossSigningKeys(crossSigningPublicKey())
+        setCrossSigningKeys(crossSigningPublicKey)
         val secretEvent = GlobalAccountDataEvent(UserSigningKeyEventContent(mapOf()))
         globalAccountDataStore.save(secretEvent)
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
                 encryptedEvent, DecryptedOlmEvent(
-                    SecretKeySendEventContent("requestId", crossSigningPrivateKey()),
+                    SecretKeySendEventContent("requestId", crossSigningPrivateKey),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 )
             )
         )
         keyStore.getSecretsFlow().first { it.size == 1 } shouldBe mapOf(
-            SecretType.M_CROSS_SIGNING_USER_SIGNING to StoredSecret(secretEvent, crossSigningPrivateKey())
+            SecretType.M_CROSS_SIGNING_USER_SIGNING to StoredSecret(secretEvent, crossSigningPrivateKey)
         )
         sendToDeviceEvents?.get(alice)?.get("OTHER_DEVICE") shouldBe SecretKeyRequestEventContent(
             SecretType.M_CROSS_SIGNING_USER_SIGNING.id,
@@ -347,7 +339,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `cancelOldOutgoingKeyRequests » only remove old requests and send cancel`() = runTestWithSetup {
+    fun `cancelOldOutgoingKeyRequests » only remove old requests and send cancel`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(
                 SendToDevice("m.secret.request", "*"),
@@ -355,14 +347,13 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
                 sendToDeviceEvents = it.messages
             }
         }
-        val clock = testScope.TestClock()
         val request1 = StoredSecretKeyRequest(
             SecretKeyRequestEventContent(
                 SecretType.M_CROSS_SIGNING_USER_SIGNING.id,
                 KeyRequestAction.REQUEST,
                 "OWN_ALICE_DEVICE",
                 "requestId1"
-            ), setOf(), clock.now()
+            ), setOf(), testClock.now()
         )
         val request2 = StoredSecretKeyRequest(
             SecretKeyRequestEventContent(
@@ -370,7 +361,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
                 KeyRequestAction.REQUEST,
                 "OWN_ALICE_DEVICE",
                 "requestId2"
-            ), setOf(aliceDevice), (clock.now() - 1.days - 1.seconds)
+            ), setOf(aliceDevice), (testClock.now() - 1.days - 1.seconds)
         )
         keyStore.addSecretKeyRequest(request1)
         keyStore.addSecretKeyRequest(request2)
@@ -399,7 +390,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
 
 
     @Test
-    fun `requestSecretKeysSetup » ignore when there are no missing secrets`() = runTestWithSetup {
+    fun `requestSecretKeysSetup » ignore when there are no missing secrets`() = runTest {
         requestSecretKeysSetup()
         keyStore.updateSecrets {
             mapOf(
@@ -422,7 +413,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `requestSecretKeysSetup » send requests to verified cross signed devices`() = runTestWithSetup {
+    fun `requestSecretKeysSetup » send requests to verified cross signed devices`() = runTest {
         requestSecretKeysSetup()
         keyStore.updateSecrets {
             mapOf(
@@ -469,7 +460,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `requestSecretKeysWhenCrossSigned » request secret keys when cross signed and verified`() = runTestWithSetup {
+    fun `requestSecretKeysWhenCrossSigned » request secret keys when cross signed and verified`() = runTest {
         currentSyncState.value = SyncState.RUNNING
 
         val sendToDeviceCalled = MutableStateFlow(false)
@@ -521,7 +512,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleChangedSecrets » do nothing when secret is not allowed to cache`() = runTestWithSetup {
+    fun `handleChangedSecrets » do nothing when secret is not allowed to cache`() = runTest {
         handleChangedSecretsSetup()
         val crossSigningPrivateKeys = mapOf(
             SecretType.M_CROSS_SIGNING_USER_SIGNING to StoredSecret(
@@ -536,7 +527,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleChangedSecrets » do nothing when event did not change`() = runTestWithSetup {
+    fun `handleChangedSecrets » do nothing when event did not change`() = runTest {
         handleChangedSecretsSetup()
         val event = GlobalAccountDataEvent(UserSigningKeyEventContent(mapOf()))
         val crossSigningPrivateKeys = mapOf(
@@ -552,7 +543,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : BaseTest() {
 
     @Test
     fun `handleChangedSecrets » remove cached secret and cancel ongoing requests when event did change`() =
-        runTestWithSetup {
+        runTest {
             handleChangedSecretsSetup()
             keyStore.updateSecrets {
                 mapOf(

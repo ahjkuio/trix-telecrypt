@@ -4,7 +4,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.TransactionManagerMock
 import net.folivo.trixnity.client.store.Room
@@ -22,10 +21,13 @@ import net.folivo.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
 import net.folivo.trixnity.core.model.events.m.DirectEventContent
 import net.folivo.trixnity.core.model.events.m.MarkedUnreadEventContent
 import net.folivo.trixnity.core.model.events.m.room.*
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.getValue
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.suspendLazy
 import kotlin.test.Test
 
-class RoomListHandlerTest : TrixnityBaseTest() {
+class RoomListHandlerTest : TrixnityBaseTest2() {
 
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
@@ -37,34 +39,30 @@ class RoomListHandlerTest : TrixnityBaseTest() {
     private val user4 = UserId("user4", "server")
     private val user5 = UserId("user5", "server")
 
-    private val testScope = TestScope()
-
-    private val roomStore = deferredLazy { testScope.getInMemoryRoomStore() }
-    private val roomStateStore = deferredLazy { testScope.getInMemoryRoomStateStore() }
-    private val globalAccountDataStore = deferredLazy { testScope.getInMemoryGlobalAccountDataStore() }
-    private val roomAccountDataStore = deferredLazy { testScope.getInMemoryRoomAccountDataStore() }
+    private val roomStore = getInMemoryRoomStore()
+    private val roomStateStore = getInMemoryRoomStateStore()
+    private val globalAccountDataStore = getInMemoryGlobalAccountDataStore()
+    private val roomAccountDataStore = getInMemoryRoomAccountDataStore()
 
     private val config = MatrixClientConfiguration()
     private val forgetRooms = mutableListOf<RoomId>()
+    private val api = mockMatrixClientServerApiClient()
 
-    private val cut = deferredLazy {
-        val api = testScope.mockMatrixClientServerApiClient().first
-        RoomListHandler(
-            api = api,
-            roomStore = roomStore(),
-            roomStateStore = roomStateStore(),
-            globalAccountDataStore = globalAccountDataStore(),
-            roomAccountDataStore = roomAccountDataStore(),
-            forgetRoomService = { forgetRooms.add(it) },
-            userInfo = simpleUserInfo,
-            tm = TransactionManagerMock(),
-            config = config,
-        )
-    }
+    private val cut = RoomListHandler(
+        api = api,
+        roomStore = roomStore,
+        roomStateStore = roomStateStore,
+        globalAccountDataStore = globalAccountDataStore,
+        roomAccountDataStore = roomAccountDataStore,
+        forgetRoomService = { forgetRooms.add(it) },
+        userInfo = simpleUserInfo,
+        tm = TransactionManagerMock(),
+        config = config,
+    )
 
     @Test
-    fun `updateRoomList » unreadMessageCount » set unread message count`() = testScope.runTest {
-        cut().updateRoomList(
+    fun `updateRoomList » unreadMessageCount » set unread message count`() = runTest {
+        cut.updateRoomList(
             SyncEvents(
                 Sync.Response(
                     nextBatch = "",
@@ -79,12 +77,12 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                 emptyList()
             )
         )
-        roomStore().get(roomId).first()?.unreadMessageCount shouldBe 24
+        roomStore.get(roomId).first()?.unreadMessageCount shouldBe 24
     }
 
     @Test
-    fun `updateRoomList » markedUnread » not mark as unread when not set`() = testScope.runTest {
-        cut().updateRoomList(
+    fun `updateRoomList » markedUnread » not mark as unread when not set`() = runTest {
+        cut.updateRoomList(
             SyncEvents(
                 Sync.Response(
                     nextBatch = "",
@@ -93,13 +91,13 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                 emptyList()
             )
         )
-        roomStore().get(roomId).first()?.markedUnread shouldBe false
+        roomStore.get(roomId).first()?.markedUnread shouldBe false
     }
 
     @Test
-    fun `updateRoomList » markedUnread » mark as unread when set`() = testScope.runTest {
-        roomAccountDataStore().save(ClientEvent.RoomAccountDataEvent(MarkedUnreadEventContent(true), roomId))
-        cut().updateRoomList(
+    fun `updateRoomList » markedUnread » mark as unread when set`() = runTest {
+        roomAccountDataStore.save(ClientEvent.RoomAccountDataEvent(MarkedUnreadEventContent(true), roomId))
+        cut.updateRoomList(
             SyncEvents(
                 Sync.Response(
                     nextBatch = "",
@@ -108,13 +106,13 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                 emptyList()
             )
         )
-        roomStore().get(roomId).first()?.markedUnread shouldBe true
+        roomStore.get(roomId).first()?.markedUnread shouldBe true
 
     }
 
     @Test
-    fun `updateRoomList » lastRelevantEventId » setlastRelevantEventId `() = testScope.runTest {
-        cut().updateRoomList(
+    fun `updateRoomList » lastRelevantEventId » setlastRelevantEventId `() = runTest {
+        cut.updateRoomList(
             SyncEvents(
                 Sync.Response(
                     room = Sync.Response.Rooms(
@@ -154,36 +152,36 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                 emptyList()
             )
         )
-        roomStore().get(roomId).first()?.lastRelevantEventId shouldBe EventId("event2")
+        roomStore.get(roomId).first()?.lastRelevantEventId shouldBe EventId("event2")
     }
 
     @Test
     fun `isDirect » set the room to direct == 'true' when a DirectEventContent is found for the room`() =
-        testScope.runTest {
-            roomStore().update(roomId) { Room(roomId, isDirect = false) }
+        runTest {
+            roomStore.update(roomId) { Room(roomId, isDirect = false) }
             val eventContent = DirectEventContent(
                 mappings = mapOf(
                     UserId("user1", "localhost") to setOf(RoomId("room2", "localhost"), roomId)
                 )
             )
-            roomStore().getAll().first { it.size == 1 }
+            roomStore.getAll().first { it.size == 1 }
 
-            cut().updateRoomList(
+            cut.updateRoomList(
                 SyncEvents(
                     Sync.Response(""),
                     listOf(ClientEvent.GlobalAccountDataEvent(eventContent))
                 )
             )
 
-            roomStore().get(roomId).first()?.isDirect shouldBe true
+            roomStore.get(roomId).first()?.isDirect shouldBe true
         }
 
     @Test
     fun `isDirect » set the room to direct == 'false' when no DirectEventContent is found for the room`() =
-        testScope.runTest {
+        runTest {
             val room1 = RoomId("room1", "localhost")
             val room2 = RoomId("room2", "localhost")
-            val roomStore = roomStore()
+            val roomStore = roomStore
 
             roomStore.update(room1) { Room(room1, isDirect = true) }
             roomStore.update(room2) { Room(room2, isDirect = true) }
@@ -194,7 +192,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             )
             roomStore.getAll().first { it.size == 2 }
 
-            cut().updateRoomList(
+            cut.updateRoomList(
                 SyncEvents(
                     Sync.Response(""),
                     listOf(ClientEvent.GlobalAccountDataEvent(eventContent))
@@ -207,9 +205,9 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
 
     @Test
-    fun `avatarUrl » room is direct » set the avatar URL to a member's avatar URL`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, avatarUrl = null) }
-        roomStateStore().save(
+    fun `avatarUrl » room is direct » set the avatar URL to a member's avatar URL`() = runTest {
+        roomStore.update(roomId) { Room(roomId, avatarUrl = null) }
+        roomStateStore.save(
             StateEvent(
                 MemberEventContent("mxc://localhost/abcdef", membership = Membership.JOIN),
                 EventId("1"),
@@ -228,19 +226,19 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             )
         )
 
-        cut().updateRoomList(
+        cut.updateRoomList(
             SyncEvents(
                 Sync.Response(""),
                 listOf(ClientEvent.GlobalAccountDataEvent(eventContent))
             )
         )
 
-        roomStore().get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/abcdef"
+        roomStore.get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/abcdef"
     }
 
     @Test
-    fun `avatarUrl » room is direct » update the room's avatar URL`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/old") }
+    fun `avatarUrl » room is direct » update the room's avatar URL`() = runTest {
+        roomStore.update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/old") }
         val event1 = StateEvent(
             MemberEventContent(
                 avatarUrl = "mxc://localhost/right",
@@ -263,22 +261,22 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             0L,
             stateKey = bob.full,
         )
-        globalAccountDataStore().save(
+        globalAccountDataStore.save(
             ClientEvent.GlobalAccountDataEvent(
                 DirectEventContent(mappings = mapOf(alice to setOf(roomId)))
             )
         )
 
-        cut().updateRoomList(SyncEvents(Sync.Response(""), listOf(event1, event2)))
+        cut.updateRoomList(SyncEvents(Sync.Response(""), listOf(event1, event2)))
 
-        roomStore().get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/right"
+        roomStore.get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/right"
     }
 
     @Test
     fun `avatarUrl » room is direct » when the avatar URL is explicitly set use it instead of member's avatar URL`() =
-        testScope.runTest {
-            roomStore().update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/123456") }
-            roomStateStore().save(
+        runTest {
+            roomStore.update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/123456") }
+            roomStateStore.save(
                 StateEvent(
                     MemberEventContent("mxc://localhost/abcdef", membership = Membership.JOIN),
                     EventId("1"),
@@ -288,7 +286,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                     stateKey = alice.full,
                 )
             )
-            roomStateStore().save(
+            roomStateStore.save(
                 StateEvent(
                     AvatarEventContent("mxc://localhost/123456"),
                     EventId("1"),
@@ -307,26 +305,26 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                 )
             )
 
-            cut().updateRoomList(
+            cut.updateRoomList(
                 SyncEvents(
                     Sync.Response(""),
                     listOf(ClientEvent.GlobalAccountDataEvent(eventContent))
                 )
             )
 
-            roomStore().get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/123456"
+            roomStore.get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/123456"
         }
 
     @Test
     fun `avatarUrl » room is direct » set the avatar URL to a member of a direct room when the new avatar URL is empty`() =
-        testScope.runTest {
-            roomStore().update(roomId) { Room(roomId, isDirect = true, avatarUrl = "mxc://localhost/abcdef") }
-            globalAccountDataStore().save(
+        runTest {
+            roomStore.update(roomId) { Room(roomId, isDirect = true, avatarUrl = "mxc://localhost/abcdef") }
+            globalAccountDataStore.save(
                 ClientEvent.GlobalAccountDataEvent(
                     DirectEventContent(mappings = mapOf(bob to setOf(roomId, RoomId("room2", "localhost"))))
                 )
             )
-            roomStateStore().save(
+            roomStateStore.save(
                 StateEvent(
                     MemberEventContent(
                         avatarUrl = "mxc://localhost/123456",
@@ -348,15 +346,15 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                 stateKey = bob.full,
             )
 
-            cut().updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
+            cut.updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
 
-            roomStore().get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/123456"
+            roomStore.get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/123456"
         }
 
 
     @Test
-    fun `avatarUrl » room id not direct » do nothing on member event`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId) }
+    fun `avatarUrl » room id not direct » do nothing on member event`() = runTest {
+        roomStore.update(roomId) { Room(roomId) }
         val event = StateEvent(
             MemberEventContent(
                 avatarUrl = "mxc://localhost/123456",
@@ -369,14 +367,14 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             stateKey = alice.full,
         )
 
-        cut().updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
+        cut.updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
 
-        roomStore().get(roomId).first()?.avatarUrl shouldBe null
+        roomStore.get(roomId).first()?.avatarUrl shouldBe null
     }
 
     @Test
-    fun `avatarUrl » room id not direct » set the avatar URL for normal rooms`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/abcdef") }
+    fun `avatarUrl » room id not direct » set the avatar URL for normal rooms`() = runTest {
+        roomStore.update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/abcdef") }
         val event = StateEvent(
             AvatarEventContent("mxc://localhost/123456"),
             EventId("1"),
@@ -386,14 +384,14 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             stateKey = bob.full,
         )
 
-        cut().updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
+        cut.updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
 
-        roomStore().get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/123456"
+        roomStore.get(roomId).first()?.avatarUrl shouldBe "mxc://localhost/123456"
     }
 
     @Test
-    fun `avatarUrl » room id not direct » set an empty avatar URL for normal rooms`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/abcdef") }
+    fun `avatarUrl » room id not direct » set an empty avatar URL for normal rooms`() = runTest {
+        roomStore.update(roomId) { Room(roomId, avatarUrl = "mxc://localhost/abcdef") }
         val event = StateEvent(
             AvatarEventContent(""),
             EventId("1"),
@@ -403,9 +401,9 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             stateKey = bob.full,
         )
 
-        cut().updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
+        cut.updateRoomList(SyncEvents(Sync.Response(""), listOf(event)))
 
-        roomStore().get(roomId).first()?.avatarUrl shouldBe null
+        roomStore.get(roomId).first()?.avatarUrl shouldBe null
     }
 
     // TODO this need to be completely rewritten as it is too complicated for the actual code that is tested
@@ -416,23 +414,33 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 1 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 1 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 2 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 2 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 0 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 0 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 0 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 1 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 1 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 2 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 2 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes is 0 » set room name`() =
@@ -440,19 +448,27 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes is 0 » set room name to empty`() =
@@ -460,19 +476,27 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(
+            false
+        )
 
     @Test
     fun `displayName » non-existent NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(false)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(
+            false
+        )
 
 
     @Test
@@ -481,23 +505,33 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 1 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 1 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 2 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 » heroes is 2 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 0 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 0 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 0 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 1 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 1 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 2 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 » heroes is 2 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes is 0 » set room name`() =
@@ -505,19 +539,27 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes is 0 » set room name to empty`() =
@@ -525,45 +567,53 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 1 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes greater equals left plus banned minus 1 » heroes is 2 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 1 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 1 » set room name`(
+            true
+        )
 
     @Test
     fun `displayName » existent NameEvent » empty NameEvent » non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 2 » set room name`() =
-        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(true)
+        `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 » heroes is 2 » set room name`(
+            true
+        )
 
 
     @Test
-    fun `displayName » existent NameEvent » with a non-empty name field » set room name`() = testScope.runTest {
-        roomStateStore().save(nameEvent(1, user1, "The room name"))
+    fun `displayName » existent NameEvent » with a non-empty name field » set room name`() = runTest {
+        roomStateStore.save(nameEvent(1, user1, "The room name"))
         listOf(
             canonicalAliasEvent(2, user2, RoomAliasId("somewhere", "localhost")),
             memberEvent(3, user1, "User1-Display", Membership.JOIN),
             memberEvent(4, user2, "User2-Display", Membership.INVITE),
             memberEvent(5, user3, "User3-Display", Membership.BAN),
             memberEvent(6, user4, "User4-Display", Membership.LEAVE)
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
         val roomSummary = JoinedRoom.RoomSummary(
             heroes = listOf(user1, user2),
             joinedMemberCount = 1,
             invitedMemberCount = 2,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             explicitName = "The room name",
             summary = roomSummary
         )
     }
 
     @Test
-    fun `displayName » existent NameEvent » set room name on invite no room summary`() = testScope.runTest {
-        cut().calculateDisplayName(
+    fun `displayName » existent NameEvent » set room name on invite no room summary`() = runTest {
+        cut.calculateDisplayName(
             roomId,
             nameEventContent = NameEventContent("the room")
         ) shouldBe RoomDisplayName(
@@ -574,21 +624,21 @@ class RoomListHandlerTest : TrixnityBaseTest() {
 
 
     @Test
-    fun `displayName » do nothing when room summary did not change at all`() = testScope.runTest {
+    fun `displayName » do nothing when room summary did not change at all`() = runTest {
         val roomSummary = JoinedRoom.RoomSummary(
             heroes = listOf(user1, user2),
             joinedMemberCount = 1,
             invitedMemberCount = 2,
         )
         val roomBefore = simpleRoom.copy(name = RoomDisplayName(explicitName = "bla", summary = roomSummary))
-        roomStore().update(roomId) { roomBefore }
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe null
+        roomStore.update(roomId) { roomBefore }
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe null
     }
 
 
     @Test
-    fun `deleteLeftRooms » forget rooms on leave when activated`() = testScope.runTest {
-        cut().deleteLeftRooms(
+    fun `deleteLeftRooms » forget rooms on leave when activated`() = runTest {
+        cut.deleteLeftRooms(
             SyncEvents(
                 Sync.Response(
                     nextBatch = "",
@@ -604,13 +654,13 @@ class RoomListHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `deleteLeftRooms » not forget rooms on leave when disabled`() = testScope.runTest {
+    fun `deleteLeftRooms » not forget rooms on leave when disabled`() = runTest {
         config.deleteRoomsOnLeave = false
-        roomStore().update(roomId) { simpleRoom.copy(membership = Membership.LEAVE) }
+        roomStore.update(roomId) { simpleRoom.copy(membership = Membership.LEAVE) }
 
-        roomStore().getAll().first { it.size == 1 }
+        roomStore.getAll().first { it.size == 1 }
 
-        cut().deleteLeftRooms(
+        cut.deleteLeftRooms(
             SyncEvents(
                 Sync.Response(
                     nextBatch = "",
@@ -621,7 +671,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             )
         )
 
-        roomStore().get(roomId).first() shouldNotBe null
+        roomStore.get(roomId).first() shouldNotBe null
     }
 
 
@@ -680,7 +730,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             memberEvent(4, user2, "User2-Display", Membership.INVITE),
             memberEvent(5, user3, "User3-Display", Membership.BAN),
             memberEvent(6, user4, "User4-Display", Membership.LEAVE)
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private suspend fun `non-existent CanonicalAliasEvent » joined plus invited greater 1 setup`() {
@@ -688,7 +738,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             memberEvent(3, user1, "User1-Display", Membership.JOIN),
             memberEvent(4, user2, "User2-Display", Membership.INVITE),
             memberEvent(7, user5, "User5-Display", Membership.BAN)
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private suspend fun `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes greater equals joined plus invited minus 1 setup`() {
@@ -697,7 +747,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
         listOf(
             memberEvent(5, user3, "User3-Display", Membership.LEAVE),
             memberEvent(6, user4, "User4-Display", Membership.LEAVE),
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private suspend fun `non-existent CanonicalAliasEvent » joined plus invited greater 1 » heroes less joined plus invited minus 1 setup`() {
@@ -706,7 +756,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
         listOf(
             memberEvent(5, user3, "User3-Display", Membership.JOIN),
             memberEvent(6, user4, "User4-Display", Membership.INVITE),
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private suspend fun `non-existent CanonicalAliasEvent » joined plus invited is 1 setup`() {
@@ -714,7 +764,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             memberEvent(3, user1, "User1-Display", Membership.JOIN),
             memberEvent(4, user2, "User2-Display", Membership.BAN),
             memberEvent(5, user3, "User3-Display", Membership.LEAVE),
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private suspend fun `non-existent CanonicalAliasEvent » joined plus invited is 1 » heroes less left plus banned minus 1 setup`() {
@@ -722,14 +772,14 @@ class RoomListHandlerTest : TrixnityBaseTest() {
         listOf(
             memberEvent(6, user4, "User4-Display", Membership.LEAVE),
             memberEvent(7, user5, "User5-Display", Membership.LEAVE),
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private suspend fun `non-existent CanonicalAliasEvent » joined plus invited is 0 setup`() {
         listOf(
             memberEvent(3, user1, "User1-Display", Membership.LEAVE),
             memberEvent(4, user2, "User2-Display", Membership.BAN),
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private suspend fun `non-existent CanonicalAliasEvent » joined plus invited is 0 » heroes less left plus banned minus 1 setup`() {
@@ -739,15 +789,15 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             memberEvent(5, user3, "User3-Display", Membership.LEAVE),
             memberEvent(6, user4, "User4-Display", Membership.LEAVE),
             memberEvent(7, user5, "User5-Display", Membership.LEAVE),
-        ).forEach { roomStateStore().save(it) }
+        ).forEach { roomStateStore.save(it) }
     }
 
     private fun runTestWithNameEvent(
         empty: Boolean = false,
         block: suspend TestScope.() -> Unit
-    ) = testScope.runTest {
+    ) = runTest {
         if (empty) {
-            roomStateStore().save(nameEvent(1, user1, ""))
+            roomStateStore.save(nameEvent(1, user1, ""))
         }
 
         block()
@@ -760,7 +810,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 1,
             invitedMemberCount = 1,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             explicitName = "#somewhere:localhost",
             summary = roomSummary
         )
@@ -775,7 +825,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 1,
             invitedMemberCount = 1,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user1),
             summary = roomSummary
         )
@@ -790,7 +840,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 1,
             invitedMemberCount = 1,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user1, user2),
             summary = roomSummary
         )
@@ -805,7 +855,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 2,
             invitedMemberCount = 2,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(),
             otherUsersCount = 4,
             summary = roomSummary
@@ -821,7 +871,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 2,
             invitedMemberCount = 2,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             otherUsersCount = 4,
             heroes = listOf(user1),
             summary = roomSummary
@@ -837,7 +887,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 2,
             invitedMemberCount = 2,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user1, user2),
             otherUsersCount = 4,
             summary = roomSummary
@@ -852,7 +902,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
                 joinedMemberCount = 1,
                 invitedMemberCount = 0,
             )
-            cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+            cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
                 isEmpty = true,
                 summary = roomSummary
             )
@@ -868,7 +918,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 1,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user2),
             isEmpty = true,
             otherUsersCount = 0,
@@ -885,7 +935,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 1,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user2, user3),
             isEmpty = true,
             summary = roomSummary
@@ -902,7 +952,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 1,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user2),
             isEmpty = true,
             otherUsersCount = 0,
@@ -919,7 +969,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 1,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user2, user3),
             isEmpty = true,
             otherUsersCount = 0,
@@ -938,7 +988,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 0,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             isEmpty = true,
             summary = roomSummary
         )
@@ -953,7 +1003,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 0,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user1),
             isEmpty = true,
             summary = roomSummary
@@ -964,7 +1014,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
         empty: Boolean
     ) = runTestWithNameEvent(empty) {
         `non-existent CanonicalAliasEvent » joined plus invited is 0 setup`()
-        roomStateStore().save(
+        roomStateStore.save(
             memberEvent(5, user3, "User3-Display", Membership.LEAVE),
         )
         val roomSummary = JoinedRoom.RoomSummary(
@@ -972,7 +1022,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 0,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user1, user2),
             isEmpty = true,
             summary = roomSummary
@@ -988,7 +1038,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 0,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user1),
             isEmpty = true,
             otherUsersCount = 0,
@@ -1005,7 +1055,7 @@ class RoomListHandlerTest : TrixnityBaseTest() {
             joinedMemberCount = 0,
             invitedMemberCount = 0,
         )
-        cut().calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
+        cut.calculateDisplayName(roomId, roomSummary = roomSummary) shouldBe RoomDisplayName(
             heroes = listOf(user1, user2),
             isEmpty = true,
             otherUsersCount = 0,

@@ -10,13 +10,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.TransactionManagerMock
 import net.folivo.trixnity.client.store.*
 import net.folivo.trixnity.client.store.TimelineEvent.TimelineEventContentError
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClientImpl
 import net.folivo.trixnity.clientserverapi.client.SyncEvents
 import net.folivo.trixnity.clientserverapi.model.rooms.GetEvents
 import net.folivo.trixnity.clientserverapi.model.sync.Sync
@@ -31,12 +28,13 @@ import net.folivo.trixnity.core.model.events.UnsignedRoomEventData
 import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.RelationType
 import net.folivo.trixnity.core.model.events.m.room.*
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class TimelineEventHandlerTest : TrixnityBaseTest() {
+class TimelineEventHandlerTest : TrixnityBaseTest2() {
 
     private val alice = UserId("alice", "server")
     private val room = RoomId("room", "server")
@@ -46,32 +44,23 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     private val event4 = plainEvent(4)
     private val event5 = plainEvent(5)
 
-    private val testScope = TestScope()
-    private val roomStore = deferredLazy { testScope.getInMemoryRoomStore() }
-    private val roomTimelineStore = deferredLazy { testScope.getInMemoryRoomTimelineStore() }
-    private val roomOutboxMessageStore = deferredLazy { testScope.getInMemoryRoomOutboxMessageStore() }
+    private val roomStore = getInMemoryRoomStore()
+    private val roomTimelineStore = getInMemoryRoomTimelineStore()
 
-    private val api: MatrixClientServerApiClientImpl
-    private val apiConfig: PortableMockEngineConfig
+    private val apiConfig = PortableMockEngineConfig()
+    private val api = mockMatrixClientServerApiClient(config = apiConfig)
 
-    init {
-        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient()
-        api = newApi
-        apiConfig = newApiConfig
-    }
+    private val cut = TimelineEventHandlerImpl(
+        api,
+        roomStore,
+        roomTimelineStore,
+        getInMemoryRoomOutboxMessageStore(),
+        TransactionManagerMock(),
+    )
 
-    private val cut = deferredLazy {
-        TimelineEventHandlerImpl(
-            api,
-            roomStore(),
-            roomTimelineStore(),
-            roomOutboxMessageStore(),
-            TransactionManagerMock(),
-        )
-    }
 
     private suspend fun storeTimeline(vararg events: RoomEvent<*>) = events.map {
-        roomTimelineStore().get(it.id, it.roomId).first()
+        roomTimelineStore.get(it.id, it.roomId).first()
     }
 
     private fun nameEvent(i: Long = 60): StateEvent<NameEventContent> {
@@ -96,11 +85,11 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `handleRedactions » with existent event » redact room event`() = testScope.runTest {
+    fun `handleRedactions » with existent event » redact room event`() = runTest {
         val event1 = textEvent(1)
         val event2 = textEvent(2)
         val event3 = textEvent(3)
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 TimelineEvent(
                     event = event1,
@@ -132,10 +121,10 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
             roomId = room,
             originTimestamp = 3
         )
-        with(cut()) {
+        with(cut) {
             listOf(redactionEvent).handleRedactions()
         }
-        assertSoftly(roomTimelineStore().get(event2.id, room).first().shouldNotBeNull()) {
+        assertSoftly(roomTimelineStore.get(event2.id, room).first().shouldNotBeNull()) {
             event shouldBe MessageEvent(
                 RedactedEventContent("m.room.message"),
                 event2.id,
@@ -155,7 +144,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `handleRedactions » with existent event » not redact room event twice`() = testScope.runTest {
+    fun `handleRedactions » with existent event » not redact room event twice`() = runTest {
         val messageEventId = EventId("\$message")
         val redactionEventId = EventId("\$redact")
 
@@ -178,12 +167,12 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
             )
         )
 
-        with(cut()) {
+        with(cut) {
             val events = listOf(
                 messageEvent,
                 redactionEvent
             ).handleRedactions()
-            roomTimelineStore().addEventsToTimeline(
+            roomTimelineStore.addEventsToTimeline(
                 startEvent = TimelineEvent(
                     event = events.first(),
                     previousEventId = null,
@@ -201,7 +190,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 nextEventChunk = events.drop(1),
             )
         }
-        assertSoftly(roomTimelineStore().get(messageEvent.id, room).first().shouldNotBeNull()) {
+        assertSoftly(roomTimelineStore.get(messageEvent.id, room).first().shouldNotBeNull()) {
             event shouldBe MessageEvent(
                 content = RedactedEventContent("m.room.message"),
                 id = EventId("\$message"),
@@ -219,11 +208,11 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `handleRedactions » with existent event » redact state event`() = testScope.runTest {
+    fun `handleRedactions » with existent event » redact state event`() = runTest {
         val event1 = nameEvent(1)
         val event2 = nameEvent(2)
         val event3 = nameEvent(3)
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 TimelineEvent(
                     event = event1,
@@ -255,10 +244,10 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
             roomId = room,
             originTimestamp = 3
         )
-        with(cut()) {
+        with(cut) {
             listOf(redactionEvent).handleRedactions()
         }
-        assertSoftly(roomTimelineStore().get(event2.id, room).first().shouldNotBeNull()) {
+        assertSoftly(roomTimelineStore.get(event2.id, room).first().shouldNotBeNull()) {
             event shouldBe StateEvent(
                 RedactedEventContent("m.room.name"),
                 event2.id,
@@ -279,7 +268,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `handleRedactions » with nonexistent event » do nothing`() = testScope.runTest {
+    fun `handleRedactions » with nonexistent event » do nothing`() = runTest {
         val event1 = nameEvent(1)
         val event2 = nameEvent(2)
         val timelineEvent1 = TimelineEvent(
@@ -296,7 +285,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
             nextEventId = null,
             gap = null
         )
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 timelineEvent1,
                 timelineEvent2,
@@ -310,18 +299,18 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
             roomId = room,
             originTimestamp = 3
         )
-        with(cut()) {
+        with(cut) {
             listOf(redactionEvent).handleRedactions()
         }
-        roomTimelineStore().get(EventId("\$incorrectlyEvent"), room).first() shouldBe null
-        roomTimelineStore().get(timelineEvent1.eventId, room).first() shouldBe timelineEvent1
-        roomTimelineStore().get(timelineEvent2.eventId, room).first() shouldBe timelineEvent2
+        roomTimelineStore.get(EventId("\$incorrectlyEvent"), room).first() shouldBe null
+        roomTimelineStore.get(timelineEvent1.eventId, room).first() shouldBe timelineEvent1
+        roomTimelineStore.get(timelineEvent2.eventId, room).first() shouldBe timelineEvent2
     }
 
     @Test
-    fun `addEventsToTimelineAtEnd » initial sync » add elements to timeline`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = null) }
-        cut().addEventsToTimelineAtEnd(room, listOf(event1, event2, event3), null, "next", false)
+    fun `addEventsToTimelineAtEnd » initial sync » add elements to timeline`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = null) }
+        cut.addEventsToTimelineAtEnd(room, listOf(event1, event2, event3), null, "next", false)
         storeTimeline(event1, event2, event3) shouldContainExactly timeline {
             fragment {
                 +event1
@@ -333,9 +322,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `addEventsToTimelineAtEnd » initial sync » add elements to timeline with gap`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = null) }
-        cut().addEventsToTimelineAtEnd(room, listOf(event1, event2, event3), "prev", "next", true)
+    fun `addEventsToTimelineAtEnd » initial sync » add elements to timeline with gap`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = null) }
+        cut.addEventsToTimelineAtEnd(room, listOf(event1, event2, event3), "prev", "next", true)
         storeTimeline(event1, event2, event3) shouldContainExactly timeline {
             fragment {
                 gap("prev")
@@ -348,9 +337,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `addEventsToTimelineAtEnd » initial sync » add one element to timeline`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = null) }
-        cut().addEventsToTimelineAtEnd(room, listOf(event1), null, "next", false)
+    fun `addEventsToTimelineAtEnd » initial sync » add one element to timeline`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = null) }
+        cut.addEventsToTimelineAtEnd(room, listOf(event1), null, "next", false)
         storeTimeline(event1) shouldContainExactly timeline {
             fragment {
                 +event1
@@ -360,9 +349,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `addEventsToTimelineAtEnd » without gap » add elements to timeline`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-        roomTimelineStore().addAll(
+    fun `addEventsToTimelineAtEnd » without gap » add elements to timeline`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+        roomTimelineStore.addAll(
             timeline {
                 fragment {
                     +event1
@@ -370,7 +359,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 }
             }
         )
-        cut().addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", false)
+        cut.addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", false)
         storeTimeline(event1, event2, event3) shouldContainExactly timeline {
             fragment {
                 +event1
@@ -382,9 +371,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `addEventsToTimelineAtEnd » without gap » add elements to gappy timeline`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-        roomTimelineStore().addAll(
+    fun `addEventsToTimelineAtEnd » without gap » add elements to gappy timeline`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+        roomTimelineStore.addAll(
             timeline {
                 fragment {
                     gap("before")
@@ -393,7 +382,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 }
             }
         )
-        cut().addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", false)
+        cut.addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", false)
         storeTimeline(event1, event2, event3) shouldContainExactly timeline {
             fragment {
                 gap("before")
@@ -406,9 +395,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `addEventsToTimelineAtEnd » without gap » add one element to timeline`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-        roomTimelineStore().addAll(
+    fun `addEventsToTimelineAtEnd » without gap » add one element to timeline`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+        roomTimelineStore.addAll(
             timeline {
                 fragment {
                     +event1
@@ -416,7 +405,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 }
             }
         )
-        cut().addEventsToTimelineAtEnd(room, listOf(event3), "previous", "next", false)
+        cut.addEventsToTimelineAtEnd(room, listOf(event3), "previous", "next", false)
         storeTimeline(event1, event3) shouldContainExactly timeline {
             fragment {
                 +event1
@@ -428,9 +417,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `addEventsToTimelineAtEnd » without gap » add one element to timeline that already exists`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-            roomTimelineStore().addAll(
+        runTest {
+            roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+            roomTimelineStore.addAll(
                 timeline {
                     fragment {
                         +event1
@@ -440,7 +429,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     }
                 }
             )
-            cut().addEventsToTimelineAtEnd(room, listOf(event2), "previous", "next", false)
+            cut.addEventsToTimelineAtEnd(room, listOf(event2), "previous", "next", false)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     +event1
@@ -452,9 +441,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
         }
 
     @Test
-    fun `addEventsToTimelineAtEnd » without gap » filter duplicate events`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = null) }
-        cut().addEventsToTimelineAtEnd(room, listOf(event1, event1), "previous", "next", false)
+    fun `addEventsToTimelineAtEnd » without gap » filter duplicate events`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = null) }
+        cut.addEventsToTimelineAtEnd(room, listOf(event1, event1), "previous", "next", false)
         storeTimeline(event1) shouldContainExactly timeline {
             fragment {
                 +event1
@@ -465,9 +454,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `addEventsToTimelineAtEnd » with gap » without previous events » add elements to timeline`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, lastEventId = null) }
-            cut().addEventsToTimelineAtEnd(room, listOf(event1, event2, event3), "previous", "next", true)
+        runTest {
+            roomStore.update(room) { Room(roomId = room, lastEventId = null) }
+            cut.addEventsToTimelineAtEnd(room, listOf(event1, event2, event3), "previous", "next", true)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("previous")
@@ -481,9 +470,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `addEventsToTimelineAtEnd » with gap » without previous events » add one element to timeline`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, lastEventId = null) }
-            cut().addEventsToTimelineAtEnd(room, listOf(event1), "previous", "next", true)
+        runTest {
+            roomStore.update(room) { Room(roomId = room, lastEventId = null) }
+            cut.addEventsToTimelineAtEnd(room, listOf(event1), "previous", "next", true)
             storeTimeline(event1) shouldContainExactly timeline {
                 fragment {
                     gap("previous")
@@ -495,9 +484,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `addEventsToTimelineAtEnd » with gap » with previous events » add elements to gappy timeline`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-            roomTimelineStore().addAll(
+        runTest {
+            roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+            roomTimelineStore.addAll(
                 timeline {
                     fragment {
                         gap("oldPrevious-1")
@@ -506,7 +495,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     }
                 }
             )
-            cut().addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", true)
+            cut.addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", true)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("oldPrevious-1")
@@ -521,9 +510,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
         }
 
     @Test
-    fun `addEventsToTimelineAtEnd » with gap » with previous events » add elements to timeline`() = testScope.runTest {
-        roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-        roomTimelineStore().addAll(
+    fun `addEventsToTimelineAtEnd » with gap » with previous events » add elements to timeline`() = runTest {
+        roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+        roomTimelineStore.addAll(
             timeline {
                 fragment {
                     +event1
@@ -531,7 +520,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 }
             }
         )
-        cut().addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", true)
+        cut.addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", true)
         storeTimeline(event1, event2, event3) shouldContainExactly timeline {
             fragment {
                 +event1
@@ -546,9 +535,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `addEventsToTimelineAtEnd » with gap » with previous events » add elements to timeline with existing gap`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-            roomTimelineStore().addAll(
+        runTest {
+            roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+            roomTimelineStore.addAll(
                 timeline {
                     fragment {
                         gap("before")
@@ -557,7 +546,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     }
                 }
             )
-            cut().addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", true)
+            cut.addEventsToTimelineAtEnd(room, listOf(event2, event3), "previous", "next", true)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("before")
@@ -573,9 +562,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `addEventsToTimelineAtEnd » with gap » with previous events » add one element to timeline`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-            roomTimelineStore().addAll(
+        runTest {
+            roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+            roomTimelineStore.addAll(
                 timeline {
                     fragment {
                         +event1
@@ -583,7 +572,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     }
                 }
             )
-            cut().addEventsToTimelineAtEnd(room, listOf(event3), "previous", "next", true)
+            cut.addEventsToTimelineAtEnd(room, listOf(event3), "previous", "next", true)
             storeTimeline(event1, event3) shouldContainExactly timeline {
                 fragment {
                     +event1
@@ -596,7 +585,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
         }
 
     @Test
-    fun `addEventsToTimelineAtEnd » process new redactions`() = testScope.runTest {
+    fun `addEventsToTimelineAtEnd » process new redactions`() = runTest {
         val redactionEvent1 = MessageEvent(
             RedactionEventContent(redacts = EventId("\$event1")),
             EventId("\$event3"),
@@ -611,8 +600,8 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
             RoomId("room", "server"),
             4
         )
-        roomStore().update(room) { Room(roomId = room, lastEventId = event1.id) }
-        roomTimelineStore().addAll(
+        roomStore.update(room) { Room(roomId = room, lastEventId = event1.id) }
+        roomTimelineStore.addAll(
             timeline {
                 fragment {
                     +event1
@@ -620,7 +609,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 }
             }
         )
-        cut().addEventsToTimelineAtEnd(
+        cut.addEventsToTimelineAtEnd(
             room,
             listOf(event2, redactionEvent1, redactionEvent2),
             "previous",
@@ -641,9 +630,9 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `handleSyncResponse » lastEventId » set lastEventId from room event`() = testScope.runTest {
-        roomStore().update(room) { simpleRoom.copy(roomId = room) }
-        cut().handleSyncResponse(
+    fun `handleSyncResponse » lastEventId » set lastEventId from room event`() = runTest {
+        roomStore.update(room) { simpleRoom.copy(roomId = room) }
+        cut.handleSyncResponse(
             SyncEvents(
                 Sync.Response(
                     nextBatch = "",
@@ -658,13 +647,13 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 emptyList()
             )
         )
-        roomStore().get(room).first()?.lastEventId shouldBe EventId("\$event24")
+        roomStore.get(room).first()?.lastEventId shouldBe EventId("\$event24")
     }
 
     @Test
-    fun `handleSyncResponse » lastEventId » set lastEventId from state event`() = testScope.runTest {
-        roomStore().update(room) { simpleRoom.copy(roomId = room) }
-        cut().handleSyncResponse(
+    fun `handleSyncResponse » lastEventId » set lastEventId from state event`() = runTest {
+        roomStore.update(room) { simpleRoom.copy(roomId = room) }
+        cut.handleSyncResponse(
             SyncEvents(
                 Sync.Response(
                     nextBatch = "",
@@ -690,12 +679,12 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 emptyList()
             )
         )
-        roomStore().get(room).first()?.lastEventId shouldBe EventId("\$event24")
+        roomStore.get(room).first()?.lastEventId shouldBe EventId("\$event24")
     }
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » add elements to timeline`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -714,13 +703,13 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start")
                     +event3
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("end")
@@ -733,7 +722,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » add one element to timeline`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -752,13 +741,13 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start")
                     +event3
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("end")
@@ -770,7 +759,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » detect start of timeline when start and end are the same`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -789,7 +778,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start")
                     +event3
@@ -797,7 +786,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     gap("after")
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event3, event4) shouldContainExactly timeline {
                 fragment {
                     +event3
@@ -809,7 +798,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » detect start of timeline when end is null`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -828,7 +817,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start")
                     +event3
@@ -836,7 +825,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     gap("after")
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event3, event4) shouldContainExactly timeline {
                 fragment {
                     +event3
@@ -848,7 +837,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » gap filled » add element to timeline`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -868,7 +857,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start-1")
                     +event1
@@ -877,7 +866,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     +event3
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("start-1")
@@ -890,7 +879,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » gap filled » add element to timeline when end is null`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -910,7 +899,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start-1")
                     +event1
@@ -919,7 +908,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     +event3
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("start-1")
@@ -932,7 +921,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » gap filled » ignore overlapping events`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -952,7 +941,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start-1")
                     +event1
@@ -961,7 +950,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     +event3
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("start-1")
@@ -974,7 +963,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » gap filled » prevent loop`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -994,7 +983,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("gap")
                     +event1
@@ -1003,7 +992,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     gap("gap")
                 }
             })
-            cut().unsafeFillTimelineGaps(event1.id, room)
+            cut.unsafeFillTimelineGaps(event1.id, room)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     +event1
@@ -1016,7 +1005,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has previous gap » gap not filled » add element to timeline`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1036,7 +1025,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start-1")
                     +event1
@@ -1045,7 +1034,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     +event3
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("start-1")
@@ -1060,7 +1049,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has next gap » add elements to timeline`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1079,13 +1068,13 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     +event3
                     gap("start")
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event3, event4) shouldContainExactly timeline {
                 fragment {
                     +event3
@@ -1097,7 +1086,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has next gap » gap filled » add elements to timeline`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1117,7 +1106,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("gap-before")
                     +event1
@@ -1127,7 +1116,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     +event5
                 }
             })
-            cut().unsafeFillTimelineGaps(event2.id, room)
+            cut.unsafeFillTimelineGaps(event2.id, room)
             storeTimeline(event1, event2, event3, event4, event5) shouldContainExactly timeline {
                 fragment {
                     gap("gap-before")
@@ -1142,7 +1131,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has next gap » gap filled » add elements to timeline when end is null`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1162,7 +1151,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("gap-before")
                     +event1
@@ -1172,7 +1161,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     +event5
                 }
             })
-            cut().unsafeFillTimelineGaps(event2.id, room)
+            cut.unsafeFillTimelineGaps(event2.id, room)
             storeTimeline(event1, event2, event3, event4, event5) shouldContainExactly timeline {
                 fragment {
                     gap("gap-before")
@@ -1187,7 +1176,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has next gap » gap filled » ignore overlapping events`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1207,7 +1196,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("gap-before")
                     +event1
@@ -1218,7 +1207,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     +event5
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event1, event2, event3, event4, event5) shouldContainExactly timeline {
                 fragment {
                     gap("gap-before")
@@ -1233,7 +1222,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » start event has next gap » gap not filled » add element to timeline`() =
-        testScope.runTest {
+        runTest {
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1253,7 +1242,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("gap-before")
                     +event2
@@ -1264,7 +1253,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     gap("next-1")
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event2, event3, event4, event5) shouldContainExactly timeline {
                 fragment {
                     gap("gap-before")
@@ -1281,8 +1270,8 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » only fetch event before when last event of room`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, lastEventId = event3.id, membership = Membership.JOIN) }
+        runTest {
+            roomStore.update(room) { Room(roomId = room, lastEventId = event3.id, membership = Membership.JOIN) }
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1301,14 +1290,14 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("start")
                     +event3
                     gap("next")
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event1, event2, event3) shouldContainExactly timeline {
                 fragment {
                     gap("end")
@@ -1322,8 +1311,8 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » should detect loop due to event found in chunk`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, membership = Membership.JOIN) }
+        runTest {
+            roomStore.update(room) { Room(roomId = room, membership = Membership.JOIN) }
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1343,7 +1332,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("before-1")
                     +event1
@@ -1358,7 +1347,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     gap("after-5")
                 }
             })
-            cut().unsafeFillTimelineGaps(event2.id, room)
+            cut.unsafeFillTimelineGaps(event2.id, room)
             storeTimeline(event1, event2, event3, event4, event5) shouldContainExactly timeline {
                 fragment {
                     gap("before-1")
@@ -1376,8 +1365,8 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » should handle gap filling without new events`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, membership = Membership.JOIN) }
+        runTest {
+            roomStore.update(room) { Room(roomId = room, membership = Membership.JOIN) }
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1414,7 +1403,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("before-2")
                     +event2
@@ -1427,7 +1416,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     gap("after-4")
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event2, event3, event4) shouldContainExactly timeline {
                 fragment {
                     gap("before-2")
@@ -1441,8 +1430,8 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `unsafeFillTimelineGaps » start event does exist in store » should handle gap filling without new events and same tokens`() =
-        testScope.runTest {
-            roomStore().update(room) { Room(roomId = room, membership = Membership.JOIN) }
+        runTest {
+            roomStore.update(room) { Room(roomId = room, membership = Membership.JOIN) }
             apiConfig.endpoints {
                 matrixJsonEndpoint(
                     GetEvents(
@@ -1479,7 +1468,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     )
                 }
             }
-            roomTimelineStore().addAll(timeline {
+            roomTimelineStore.addAll(timeline {
                 fragment {
                     gap("before-2")
                     +event2
@@ -1490,7 +1479,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                     gap("after-4")
                 }
             })
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
             storeTimeline(event2, event3, event4) shouldContainExactly timeline {
                 fragment {
                     gap("before-2")
@@ -1503,7 +1492,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
         }
 
     @Test
-    fun `unsafeFillTimelineGaps » process redactions from batch`() = testScope.runTest {
+    fun `unsafeFillTimelineGaps » process redactions from batch`() = runTest {
         val redactionEvent1 = MessageEvent(
             RedactionEventContent(redacts = EventId("\$event1")),
             EventId("\$event3"),
@@ -1536,7 +1525,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 )
             }
         }
-        roomTimelineStore().addAll(timeline {
+        roomTimelineStore.addAll(timeline {
             fragment {
                 +event1
                 gap("end")
@@ -1544,7 +1533,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 +event5
             }
         })
-        cut().unsafeFillTimelineGaps(event5.id, room)
+        cut.unsafeFillTimelineGaps(event5.id, room)
         storeTimeline(
             event1,
             event2,
@@ -1563,7 +1552,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `unsafeFillTimelineGaps » not allow parallel insertion of events in the same room`() = testScope.runTest {
+    fun `unsafeFillTimelineGaps » not allow parallel insertion of events in the same room`() = runTest {
         val firstEndpointCalled = MutableStateFlow(false)
         val resumeFirstEndpointCall = MutableStateFlow(false)
         apiConfig.endpoints {
@@ -1602,18 +1591,18 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 )
             }
         }
-        roomTimelineStore().addAll(timeline {
+        roomTimelineStore.addAll(timeline {
             fragment {
                 gap("before-3")
                 +event3
             }
         })
         launch {
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
         }
         firstEndpointCalled.first { it }
         val otherJob = launch(start = CoroutineStart.UNDISPATCHED) {
-            cut().unsafeFillTimelineGaps(event3.id, room)
+            cut.unsafeFillTimelineGaps(event3.id, room)
         }
         otherJob.isActive shouldBe true
         resumeFirstEndpointCall.value = true
@@ -1629,8 +1618,8 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `addRelation » add relation`() = testScope.runTest {
-        cut().addRelation(
+    fun `addRelation » add relation`() = runTest {
+        cut.addRelation(
             MessageEvent(
                 RoomMessageEventContent.TextBased.Text(
                     "hi",
@@ -1642,7 +1631,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 1234,
             )
         )
-        roomTimelineStore().getRelations(EventId("$1other"), RoomId("room", "server"), RelationType.Reference)
+        roomTimelineStore.getRelations(EventId("$1other"), RoomId("room", "server"), RelationType.Reference)
             .flatten().first() shouldBe
                 mapOf(
                     EventId("$1event") to
@@ -1656,8 +1645,8 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `redactRelation » delete relation`() = testScope.runTest {
-        roomTimelineStore().addRelation(
+    fun `redactRelation » delete relation`() = runTest {
+        roomTimelineStore.addRelation(
             TimelineEventRelation(
                 room,
                 EventId("$1event"),
@@ -1665,7 +1654,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 EventId("$1other")
             )
         )
-        cut().redactRelation(
+        cut.redactRelation(
             MessageEvent(
                 RoomMessageEventContent.TextBased.Text(
                     "hi",
@@ -1677,13 +1666,13 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 1234,
             )
         )
-        roomTimelineStore().getRelations(EventId("$1other"), room, RelationType.Reference).flattenNotNull().first()
+        roomTimelineStore.getRelations(EventId("$1other"), room, RelationType.Reference).flattenNotNull().first()
             .shouldNotBeNull().shouldBeEmpty()
     }
 
     @Test
-    fun `redactRelation » delete replace relations`() = testScope.runTest {
-        roomTimelineStore().addRelation(
+    fun `redactRelation » delete replace relations`() = runTest {
+        roomTimelineStore.addRelation(
             TimelineEventRelation(
                 room,
                 EventId("$1other1"),
@@ -1691,7 +1680,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 EventId("$1event")
             )
         )
-        roomTimelineStore().addRelation(
+        roomTimelineStore.addRelation(
             TimelineEventRelation(
                 room,
                 EventId("$1other2"),
@@ -1699,7 +1688,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 EventId("$1event")
             )
         )
-        cut().redactRelation(
+        cut.redactRelation(
             MessageEvent(
                 RoomMessageEventContent.TextBased.Text("hi"),
                 EventId("$1event"),
@@ -1708,7 +1697,7 @@ class TimelineEventHandlerTest : TrixnityBaseTest() {
                 1234,
             )
         )
-        roomTimelineStore().getRelations(EventId("$1event"), room, RelationType.Replace).flattenNotNull().first()
+        roomTimelineStore.getRelations(EventId("$1event"), room, RelationType.Replace).flattenNotNull().first()
             .shouldNotBeNull().shouldBeEmpty()
     }
 }

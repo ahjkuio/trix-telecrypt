@@ -1,7 +1,6 @@
 package net.folivo.trixnity.client.room
 
 import io.kotest.matchers.shouldBe
-import net.folivo.trixnity.client.BaseTest
 import net.folivo.trixnity.client.getInMemoryGlobalAccountDataStore
 import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.simpleRoom
@@ -16,11 +15,13 @@ import net.folivo.trixnity.core.model.events.m.DirectEventContent
 import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.core.model.keys.Key
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class DirectRoomEventHandlerTest : BaseTest() {
+class DirectRoomEventHandlerTest : TrixnityBaseTest2() {
 
     private val bob = UserId("bob", "server")
     private val alice = UserId("alice", "server")
@@ -49,7 +50,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » there are direct rooms with that user » add direct room`() =
-        runTestWithSetup {
+        runTest {
             globalAccountDataStore.save(
                 GlobalAccountDataEvent(DirectEventContent(mapOf(alice to setOf(otherRoom))))
             )
@@ -66,7 +67,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » there are no direct rooms with that user » add direct room`() =
-        runTestWithSetup {
+        runTest {
             noDirectRoomsWithThatUserSetup()
             var setDirectCalled = false
             apiConfig.endpoints {
@@ -86,7 +87,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » there are no direct rooms with that user » add multiple direct rooms`() =
-        runTestWithSetup {
+        runTest {
             noDirectRoomsWithThatUserSetup()
             val yetAnotherRoom = RoomId("yar", "server")
             var setDirectCalled = false
@@ -120,7 +121,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » there are no direct rooms with that user » ignore own direct room join`() =
-        runTestWithSetup {
+        runTest {
             noDirectRoomsWithThatUserSetup()
             var setDirectCalled = false
             apiConfig.endpoints {
@@ -146,7 +147,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » there are no direct rooms at all » add direct room`() =
-        runTestWithSetup {
+        runTest {
             var setDirectCalled = false
             apiConfig.endpoints {
                 matrixJsonEndpoint(SetGlobalAccountData(bob, "m.direct")) {
@@ -160,7 +161,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » we are the invitee of a direct room » add the room as a direct room`() =
-        runTestWithSetup {
+        runTest {
             var setDirectCalled = false
             apiConfig.endpoints {
                 matrixJsonEndpoint(SetGlobalAccountData(bob, "m.direct")) {
@@ -185,7 +186,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » we invite to a direct room » add the room as a direct room`() =
-        runTestWithSetup {
+        runTest {
             var setDirectCalled = false
             apiConfig.endpoints {
                 matrixJsonEndpoint(SetGlobalAccountData(bob, "m.direct")) {
@@ -210,7 +211,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » membership is direct » invitation is from our own to our own » ignore this invitation`() =
-        runTestWithSetup {
+        runTest {
             var setDirectCalled = false
             apiConfig.endpoints {
                 matrixJsonEndpoint(SetGlobalAccountData(bob, "m.direct")) {
@@ -235,7 +236,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » own membership is leave or ban » remove direct room on leave`() =
-        runTestWithSetup {
+        runTest {
             ownMembershipIsLeaveOrBanSetup()
             val event = StateEvent(
                 MemberEventContent(membership = Membership.LEAVE),
@@ -262,7 +263,7 @@ class DirectRoomEventHandlerTest : BaseTest() {
 
     @Test
     fun `setNewDirectEventFromMemberEvent » own membership is leave or ban » remove direct room on ban`() =
-        runTestWithSetup {
+        runTest {
             ownMembershipIsLeaveOrBanSetup()
             val event = StateEvent(
                 MemberEventContent(membership = Membership.BAN),

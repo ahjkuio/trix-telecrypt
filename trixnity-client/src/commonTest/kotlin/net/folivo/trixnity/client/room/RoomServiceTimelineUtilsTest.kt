@@ -7,8 +7,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.MediaServiceMock
 import net.folivo.trixnity.client.mocks.RoomEventEncryptionServiceMock
@@ -16,7 +14,6 @@ import net.folivo.trixnity.client.mocks.TimelineEventHandlerMock
 import net.folivo.trixnity.client.store.Room
 import net.folivo.trixnity.client.store.TimelineEvent
 import net.folivo.trixnity.client.store.eventId
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.clientserverapi.client.SyncBatchTokenStore
 import net.folivo.trixnity.clientserverapi.client.SyncState
 import net.folivo.trixnity.clientserverapi.client.startOnce
@@ -33,26 +30,24 @@ import net.folivo.trixnity.core.model.events.m.room.EncryptedMessageEventContent
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.events.m.room.TombstoneEventContent
 import net.folivo.trixnity.core.model.keys.KeyValue
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
+class RoomServiceTimelineUtilsTest : TrixnityBaseTest2() {
     private val room = simpleRoom.roomId
     private val newRoom = RoomId("new", "server")
 
     private val sender = UserId("sender", "server")
 
-    private val testScope = TestScope()
-
-    private val roomStore = deferredLazy { testScope.getInMemoryRoomStore() }
-    private val roomStateStore = deferredLazy { testScope.getInMemoryRoomStateStore() }
-    private val roomAccountDataStore = deferredLazy { testScope.getInMemoryRoomAccountDataStore() }
-    private val roomTimelineStore = deferredLazy { testScope.getInMemoryRoomTimelineStore() }
-    private val roomOutboxMessageStore = deferredLazy { testScope.getInMemoryRoomOutboxMessageStore() }
+    private val roomStore = getInMemoryRoomStore()
+    private val roomStateStore = getInMemoryRoomStateStore()
+    private val roomTimelineStore = getInMemoryRoomTimelineStore()
 
     private val mediaServiceMock = MediaServiceMock()
     private val roomEventDecryptionServiceMock = RoomEventEncryptionServiceMock(true)
@@ -60,37 +55,31 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     private val currentSyncState = MutableStateFlow(SyncState.RUNNING)
     private val syncBatchTokenStore = SyncBatchTokenStore.inMemory()
 
-    private val api: MatrixClientServerApiClient
-    private val apiConfig: PortableMockEngineConfig
+    private val apiConfig = PortableMockEngineConfig()
+    private val api = mockMatrixClientServerApiClient(
+        config = apiConfig,
+        syncBatchTokenStore = syncBatchTokenStore,
+    )
 
-    init {
-        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient(
-            syncBatchTokenStore = syncBatchTokenStore
-        )
-        api = newApi
-        apiConfig = newApiConfig
-    }
-
-    private val cut = deferredLazy {
+    private val cut =
         RoomServiceImpl(
             api = api,
-            roomStore = roomStore(),
-            roomStateStore = roomStateStore(),
-            roomAccountDataStore = roomAccountDataStore(),
-            roomTimelineStore = roomTimelineStore(),
-            roomOutboxMessageStore = roomOutboxMessageStore(),
+            roomStore = roomStore,
+            roomStateStore = roomStateStore,
+            roomAccountDataStore = getInMemoryRoomAccountDataStore(),
+            roomTimelineStore = roomTimelineStore,
+            roomOutboxMessageStore = getInMemoryRoomOutboxMessageStore(),
             roomEventEncryptionServices = listOf(roomEventDecryptionServiceMock),
             mediaService = mediaServiceMock,
             forgetRoomService = { },
             userInfo = simpleUserInfo,
             timelineEventHandler = timelineEventHandlerMock,
-            clock = testScope.TestClock(),
+            clock = testScope.testClock,
             config = MatrixClientConfiguration(),
             typingEventHandler = TypingEventHandlerImpl(api),
             currentSyncState = CurrentSyncState(currentSyncState),
             scope = testScope.backgroundScope
         )
-    }
 
     private fun encryptedEvent(i: Long = 24): MessageEvent<MegolmEncryptedMessageEventContent> {
         return MessageEvent(
@@ -217,9 +206,9 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     )
 
     @Test
-    fun `getTimelineEvents » all requested events in store » get timeline events backwards`() = testScope.runTest {
+    fun `getTimelineEvents » all requested events in store » get timeline events backwards`() = runTest {
         allRequestedEventsInStoreSetup()
-        cut().getTimelineEvents(room, event3.id)
+        cut.getTimelineEvents(room, event3.id)
             .take(3).toList().map { it.first() } shouldBe listOf(
             timelineEvent3,
             timelineEvent2,
@@ -228,9 +217,9 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getTimelineEvents » all requested events in store » get timeline events forwards`() = testScope.runTest {
+    fun `getTimelineEvents » all requested events in store » get timeline events forwards`() = runTest {
         allRequestedEventsInStoreSetup()
-        cut().getTimelineEvents(room, event1.id, FORWARDS)
+        cut.getTimelineEvents(room, event1.id, FORWARDS)
             .take(3).toList().map { it.first() } shouldBe listOf(
             timelineEvent1,
             timelineEvent2,
@@ -239,9 +228,9 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getTimelineEvents » all requested events in store » get timeline events with maxSize`() = testScope.runTest {
+    fun `getTimelineEvents » all requested events in store » get timeline events with maxSize`() = runTest {
         allRequestedEventsInStoreSetup()
-        cut().getTimelineEvents(room, event1.id, FORWARDS) { maxSize = 2 }
+        cut.getTimelineEvents(room, event1.id, FORWARDS) { maxSize = 2 }
             .toList().map { it.first() } shouldBe listOf(
             timelineEvent1,
             timelineEvent2,
@@ -249,13 +238,13 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getTimelineEvents » not all events in store » fetch missing events by filling gaps`() = testScope.runTest {
+    fun `getTimelineEvents » not all events in store » fetch missing events by filling gaps`() = runTest {
         notAllRequestedEventsInStoreSetup()
         val result = async {
-            cut().getTimelineEvents(room, event3.id).take(4).toList().map { it.first() }
+            cut.getTimelineEvents(room, event3.id).take(4).toList().map { it.first() }
         }
         timelineEventHandlerMock.unsafeFillTimelineGaps.first { it }
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 timelineEvent3,
                 timelineEvent2.copy(gap = null, previousEventId = event0.id),
@@ -273,16 +262,16 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
 
     @Test
     fun `getTimelineEvents » not all events in store » fetch missing events by filling gaps when minSize not reached`() =
-        testScope.runTest {
+        runTest {
             notAllRequestedEventsInStoreSetup()
             val result = async {
-                cut().getTimelineEvents(room, event3.id) {
+                cut.getTimelineEvents(room, event3.id) {
                     minSize = 3
                     maxSize = 4
                 }.toList().map { it.first() }
             }
             timelineEventHandlerMock.unsafeFillTimelineGaps.first { it }
-            roomTimelineStore().addAll(
+            roomTimelineStore.addAll(
                 listOf(
                     timelineEvent3,
                     timelineEvent2.copy(gap = null, previousEventId = event0.id),
@@ -299,9 +288,9 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
         }
 
     @Test
-    fun `getTimelineEvents » not all events in store » not fetch when minSize reached`() = testScope.runTest {
+    fun `getTimelineEvents » not all events in store » not fetch when minSize reached`() = runTest {
         notAllRequestedEventsInStoreSetup()
-        cut().getTimelineEvents(room, event3.id) { minSize = 2 }.toList().map { it.first() } shouldBe listOf(
+        cut.getTimelineEvents(room, event3.id) { minSize = 2 }.toList().map { it.first() } shouldBe listOf(
             timelineEvent3,
             timelineEvent2.copy(gap = TimelineEvent.Gap.GapBefore("before-2")),
         )
@@ -310,15 +299,15 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
 
     @Test
     fun `getTimelineEvents » complete timeline in store » flow should be finished when all collected`() =
-        testScope.runTest {
-            roomTimelineStore().addAll(
+        runTest {
+            roomTimelineStore.addAll(
                 listOf(
                     timelineEvent1.copy(gap = null, previousEventId = null, event = createEvent),
                     timelineEvent2,
                     timelineEvent3
                 )
             )
-            cut().getTimelineEvents(room, event3.id)
+            cut.getTimelineEvents(room, event3.id)
                 .toList().map { it.first() } shouldBe listOf(
                 timelineEvent3,
                 timelineEvent2,
@@ -328,26 +317,26 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
 
 
     @Test
-    fun `getTimelineEvents » room upgrades » follow room upgrade from old to new room`() = testScope.runTest {
+    fun `getTimelineEvents » room upgrades » follow room upgrade from old to new room`() = runTest {
         roomUpgradesSetup()
-        cut().getTimelineEvents(room, createEvent1.id, FORWARDS) { minSize = 5 }
+        cut.getTimelineEvents(room, createEvent1.id, FORWARDS) { minSize = 5 }
             .take(5).toList().map { it.first() } shouldBe timeline
     }
 
     @Test
-    fun `getTimelineEvents » room upgrades » follow room upgrade from new to old room`() = testScope.runTest {
+    fun `getTimelineEvents » room upgrades » follow room upgrade from new to old room`() = runTest {
         roomUpgradesSetup()
-        cut().getTimelineEvents(newRoom, event3.id, BACKWARDS) { minSize = 5 }
+        cut.getTimelineEvents(newRoom, event3.id, BACKWARDS) { minSize = 5 }
             .take(5).toList().map { it.first() } shouldBe timeline.reversed()
     }
 
     @Test
-    fun `getTimelineEvents » toFlowList » transform to list`() = testScope.runTest {
-        roomTimelineStore().addAll(listOf(timelineEvent1, timelineEvent2, timelineEvent3))
+    fun `getTimelineEvents » toFlowList » transform to list`() = runTest {
+        roomTimelineStore.addAll(listOf(timelineEvent1, timelineEvent2, timelineEvent3))
         val size = MutableStateFlow(2)
         val resultList = MutableStateFlow<List<TimelineEvent>?>(null)
         backgroundScope.launch {
-            cut().getTimelineEvents(room, event3.id)
+            cut.getTimelineEvents(room, event3.id)
                 .toFlowList(size)
                 .collectLatest { it1 -> resultList.value = it1.map { it.first() } }
         }
@@ -365,19 +354,19 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
 
     @Test
     fun `getTimelineEvents » get timeline events around » get the event '2' and it's predecessor and successor as flow`() =
-        testScope.runTest {
+        runTest {
             getTimelineEventsAroundSetup()
             val maxSizeBefore = MutableStateFlow(1)
             val maxSizeAfter = MutableStateFlow(1)
             val result = MutableStateFlow<List<TimelineEvent>?>(null)
             backgroundScope.launch {
-                cut().getTimelineEventsAround(
+                cut.getTimelineEventsAround(
                     room,
                     event2.id,
                     maxSizeBefore = maxSizeBefore,
                     maxSizeAfter = maxSizeAfter
                 )
-                    .collect { result.value = it.map { it.first() } }
+                    .collect { events -> result.value = events.map { it.first() } }
             }
 
             result.first { it?.size == 3 } shouldBe listOf(
@@ -404,10 +393,10 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
 
     @Test
     fun `getTimelineEvents » get timeline events around » get the event '2' and it's predecessor and successor`() =
-        testScope.runTest {
+        runTest {
             getTimelineEventsAroundSetup()
 
-            with(cut()) {
+            with(cut) {
                 getTimelineEventsAround(
                     room,
                     event2.id,
@@ -446,10 +435,10 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
 
 
     @Test
-    fun `getLastTimelineEvents » get timeline events`() = testScope.runTest {
+    fun `getLastTimelineEvents » get timeline events`() = runTest {
         getLastTimelineEventsSetup()
-        roomStore().update(room) { Room(roomId = room, lastEventId = event3.id) }
-        cut().getLastTimelineEvents(room)
+        roomStore.update(room) { Room(roomId = room, lastEventId = event3.id) }
+        cut.getLastTimelineEvents(room)
             .first()
             .shouldNotBeNull()
             .take(3).toList().map { it.first() } shouldBe listOf(
@@ -460,12 +449,12 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getLastTimelineEvents » cancel old timeline event flow`() = testScope.runTest {
+    fun `getLastTimelineEvents » cancel old timeline event flow`() = runTest {
         getLastTimelineEventsSetup()
-        roomStore().update(room) { Room(roomId = room, lastEventId = event2.id) }
+        roomStore.update(room) { Room(roomId = room, lastEventId = event2.id) }
         val collectedEvents = MutableStateFlow<List<TimelineEvent?>?>(null)
         backgroundScope.launch {
-            cut().getLastTimelineEvents(room)
+            cut.getLastTimelineEvents(room)
                 .filterNotNull()
                 .collectLatest { timelineEventFlow ->
                     collectedEvents.value = timelineEventFlow.take(2).toList().map { it.first() }
@@ -478,7 +467,7 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
             timelineEvent1,
         )
 
-        roomStore().update(room) { Room(roomId = room, lastEventId = event3.id) }
+        roomStore.update(room) { Room(roomId = room, lastEventId = event3.id) }
         collectedEvents.first { it?.first()?.eventId == event3.id }
         collectedEvents.value shouldBe listOf(
             timelineEvent3,
@@ -487,14 +476,14 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getLastTimelineEvents » transform to list`() = testScope.runTest {
+    fun `getLastTimelineEvents » transform to list`() = runTest {
         getLastTimelineEventsSetup()
         val size = MutableStateFlow(2)
         val resultList = MutableStateFlow<List<TimelineEvent>?>(null)
 
-        roomStore().update(room) { Room(roomId = room, lastEventId = event2.id) }
+        roomStore.update(room) { Room(roomId = room, lastEventId = event2.id) }
         backgroundScope.launch {
-            cut().getLastTimelineEvents(room)
+            cut.getLastTimelineEvents(room)
                 .toFlowList(size)
                 .collectLatest { it1 -> resultList.value = it1.map { it.first() } }
         }
@@ -504,7 +493,7 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
             timelineEvent1,
         )
 
-        roomStore().update(room) { Room(roomId = room, lastEventId = event3.id) }
+        roomStore.update(room) { Room(roomId = room, lastEventId = event3.id) }
         size.value = 1
         resultList.first { it?.size == 1 && it.first().eventId == event3.id } shouldBe listOf(
             timelineEvent3
@@ -519,7 +508,7 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getTimelineEventsFromNowOn » get timeline events from now on`() = testScope.runTest {
+    fun `getTimelineEventsFromNowOn » get timeline events from now on`() = runTest {
         val event10 = MessageEvent(
             RoomMessageEventContent.TextBased.Text("hi"),
             EventId("\$event10"),
@@ -528,7 +517,7 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
             10
         )
         syncBatchTokenStore.setSyncBatchToken("token1")
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 timelineEvent1,
                 timelineEvent1.copy(event = event1.copy(id = event10.id, roomId = RoomId("other", "server")))
@@ -563,7 +552,7 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
             }
         }
         val result = async(start = CoroutineStart.UNDISPATCHED) {
-            cut().getTimelineEventsFromNowOn(decryptionTimeout = 0.seconds).take(2).toList()
+            cut.getTimelineEventsFromNowOn(decryptionTimeout = 0.seconds).take(2).toList()
         }
         delay(100.milliseconds)
         api.sync.startOnce().getOrThrow()
@@ -572,11 +561,11 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     private suspend fun allRequestedEventsInStoreSetup() {
-        roomTimelineStore().addAll(listOf(timelineEvent1, timelineEvent2, timelineEvent3))
+        roomTimelineStore.addAll(listOf(timelineEvent1, timelineEvent2, timelineEvent3))
     }
 
     private suspend fun notAllRequestedEventsInStoreSetup() {
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 timelineEvent1.copy(gap = TimelineEvent.Gap.GapAfter("after-1")),
                 timelineEvent2.copy(gap = TimelineEvent.Gap.GapBefore("before-2")),
@@ -586,8 +575,8 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     private suspend fun roomUpgradesSetup() {
-        roomTimelineStore().addAll(timeline)
-        with(roomStateStore()) {
+        roomTimelineStore.addAll(timeline)
+        with(roomStateStore) {
             save(tombstoneEvent)
             save(createEvent1)
             save(createEvent2)
@@ -595,7 +584,7 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
     }
 
     private suspend fun getTimelineEventsAroundSetup() {
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 newTimelineEvent1,
                 timelineEvent2,
@@ -607,6 +596,6 @@ class RoomServiceTimelineUtilsTest : TrixnityBaseTest() {
 
 
     private suspend fun getLastTimelineEventsSetup() {
-        roomTimelineStore().addAll(listOf(timelineEvent1, timelineEvent2, timelineEvent3))
+        roomTimelineStore.addAll(listOf(timelineEvent1, timelineEvent2, timelineEvent3))
     }
 }

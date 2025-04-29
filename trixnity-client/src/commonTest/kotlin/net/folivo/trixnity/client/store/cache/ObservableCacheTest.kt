@@ -6,38 +6,41 @@ import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Clock
-import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.store.TransactionManagerImpl
 import net.folivo.trixnity.client.store.repository.NoOpRepositoryTransactionManager
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.measureTimedValue
 
-class ObservableCacheTest : TrixnityBaseTest() {
-
-    private val testScope = TestScope()
-    private val clock = testScope.TestClock()
+class ObservableCacheTest : TrixnityBaseTest2() {
 
     private val cacheStore = InMemoryObservableCacheStore<String, String>()
 
-    private val cut = ObservableCache("test", cacheStore, testScope.backgroundScope, clock)
-    private val indexedCut by lazy { TestIndexedObservableCache("", cacheStore, testScope.backgroundScope, clock) }
+    private val cut = ObservableCache("test", cacheStore, testScope.backgroundScope, testScope.testClock)
+    private val indexedCut by lazy {
+        TestIndexedObservableCache(
+            "",
+            cacheStore,
+            testScope.backgroundScope,
+            testScope.testClock
+        )
+    }
 
 
     @Test
-    fun `read » read value from repository and update cache`() = testScope.runTest {
+    fun `read » read value from repository and update cache`() = runTest {
         cacheStore.persist("key", "a new value")
         cut.get(key = "key").first() shouldBe "a new value"
     }
 
     @Test
-    fun `read » prefer cache`() = testScope.runTest {
+    fun `read » prefer cache`() = runTest {
         cacheStore.persist("key", "a new value")
         cut.get(key = "key").first() shouldBe "a new value"
         cacheStore.persist("key", "a changed value")
@@ -46,7 +49,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `read » remove from cache when not used anymore`() = testScope.runTest {
+    fun `read » remove from cache when not used anymore`() = runTest {
         cacheStore.persist("key", "old value")
 
         val collectingJob = backgroundScope.launch {
@@ -70,7 +73,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `read » remove from cache when cache time expired`() = testScope.runTest {
+    fun `read » remove from cache when cache time expired`() = runTest {
         cacheStore.persist("key", "a new value")
         cut.get(key = "key").first() shouldBe "a new value"
         delay(1.minutes + 1.milliseconds)
@@ -87,8 +90,8 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `read » infinite cache enabled » never remove from cache`() = testScope.runTest {
-        val cut = ObservableCache("", cacheStore, backgroundScope, clock, expireDuration = Duration.INFINITE)
+    fun `read » infinite cache enabled » never remove from cache`() = runTest {
+        val cut = ObservableCache("", cacheStore, backgroundScope, testClock, expireDuration = Duration.INFINITE)
         cacheStore.persist("key", "a new value")
         cut.get(key = "key").stateIn(backgroundScope).value shouldBe "a new value"
         cacheStore.persist("key", "aanother value")
@@ -99,7 +102,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » read value from repository and update cache`() = testScope.runTest {
+    fun `write » read value from repository and update cache`() = runTest {
         cacheStore.persist("key", "from db")
         cut.update(
             key = "key",
@@ -120,7 +123,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » prefer cache`() = testScope.runTest {
+    fun `write » prefer cache`() = runTest {
         cacheStore.persist("key", "from db")
         cut.update(
             key = "key",
@@ -142,7 +145,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » not save unchanged value`() = testScope.runTest {
+    fun `write » not save unchanged value`() = runTest {
         cut.update(
             key = "key",
             updater = { "updated value" },
@@ -157,7 +160,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » handle massive parallel manipulation of same key`() = testScope.runTest {
+    fun `write » handle massive parallel manipulation of same key`() = runTest {
         val database = MutableSharedFlow<String?>(replay = 3000)
 
         class InMemoryObservableCacheStoreWithHistory : InMemoryObservableCacheStore<String, String>() {
@@ -166,7 +169,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
             }
         }
 
-        val cut = ObservableCache("", InMemoryObservableCacheStoreWithHistory(), backgroundScope, clock)
+        val cut = ObservableCache("", InMemoryObservableCacheStoreWithHistory(), backgroundScope, testClock)
         val (operationsTimeSum, completeTime) =
             measureTimedValue {
                 (0..99).map { i ->
@@ -188,7 +191,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » handle massive parallel manipulation of different keys`() = testScope.runTest {
+    fun `write » handle massive parallel manipulation of different keys`() = runTest {
         val database = MutableSharedFlow<String?>(replay = 3000)
 
         class InMemoryObservableCacheStoreWithHistory : InMemoryObservableCacheStore<String, String>() {
@@ -197,7 +200,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
             }
         }
 
-        val cut = ObservableCache("", InMemoryObservableCacheStoreWithHistory(), backgroundScope, clock)
+        val cut = ObservableCache("", InMemoryObservableCacheStoreWithHistory(), backgroundScope, testClock)
         val (operationsTimeSum, completeTime) =
             measureTimedValue {
                 (0..99).map { i ->
@@ -219,7 +222,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » use same internal StateFlow when initial value is null`() = testScope.runTest {
+    fun `write » use same internal StateFlow when initial value is null`() = runTest {
         val readFlow = cut.get(key = "key").shareIn(backgroundScope, SharingStarted.Eagerly, 3)
         readFlow.first { it == null }
         cut.update(
@@ -234,7 +237,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » fill value with set while read is active`() = testScope.runTest {
+    fun `write » fill value with set while read is active`() = runTest {
         val startedCollect = MutableStateFlow(false)
         val readResult = async { cut.get("key").onEach { startedCollect.value = true }.filterNotNull().first() }
         startedCollect.first { it }
@@ -243,14 +246,14 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » fill value with set when cache entry present`() = testScope.runTest {
+    fun `write » fill value with set when cache entry present`() = runTest {
         cut.get("key").first() shouldBe null
         cut.set("key", "value")
         cut.get("key").first() shouldBe "value"
     }
 
     @Test
-    fun `write » fill value with update while read is active`() = testScope.runTest {
+    fun `write » fill value with update while read is active`() = runTest {
         val startedCollect = MutableStateFlow(false)
         val readResult = async { cut.get("key").onEach { startedCollect.value = true }.filterNotNull().first() }
         startedCollect.first { it }
@@ -259,14 +262,14 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » skip cache when no read active`() = testScope.runTest {
+    fun `write » skip cache when no read active`() = runTest {
         cut.set("key", "value")
         cacheStore.persist("key", "otherValue")
         cut.get("key").first() shouldBe "otherValue"
     }
 
     @Test
-    fun `write » infinite cache not enabled » remove from cache when write cache time expired`() = testScope.runTest {
+    fun `write » infinite cache not enabled » remove from cache when write cache time expired`() = runTest {
         cut.update(
             key = "key",
             updater = { "updated value" },
@@ -284,7 +287,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » infinite cache not enabled » reset expireDuration on use`() = testScope.runTest {
+    fun `write » infinite cache not enabled » reset expireDuration on use`() = runTest {
         cut.update(
             key = "key",
             updater = { "updated value 1" },
@@ -311,8 +314,8 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » infinite cache enabled » never remove from cache`() = testScope.runTest {
-        val cut = ObservableCache("", cacheStore, backgroundScope, clock, expireDuration = Duration.INFINITE)
+    fun `write » infinite cache enabled » never remove from cache`() = runTest {
+        val cut = ObservableCache("", cacheStore, backgroundScope, testClock, expireDuration = Duration.INFINITE)
         cut.update(
             key = "key",
             updater = { "updated value" },
@@ -330,9 +333,10 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » removeFromCacheOnNull enabled » remove from cache when value is null set`() = testScope.runTest {
+    fun `write » removeFromCacheOnNull enabled » remove from cache when value is null set`() = runTest {
         val values = ConcurrentObservableMap<String, MutableStateFlow<CacheValue<String?>>>()
-        val cut = ObservableCache("", cacheStore, backgroundScope, clock, removeFromCacheOnNull = true, values = values)
+        val cut =
+            ObservableCache("", cacheStore, backgroundScope, testClock, removeFromCacheOnNull = true, values = values)
         cacheStore.persist("key", "a new value")
         cut.get(key = "key").first() shouldBe "a new value"
         values.getAll().size shouldBe 1
@@ -341,9 +345,10 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » removeFromCacheOnNull enabled » remove from cache when value is null update`() = testScope.runTest {
+    fun `write » removeFromCacheOnNull enabled » remove from cache when value is null update`() = runTest {
         val values = ConcurrentObservableMap<String, MutableStateFlow<CacheValue<String?>>>()
-        val cut = ObservableCache("", cacheStore, backgroundScope, clock, removeFromCacheOnNull = true, values = values)
+        val cut =
+            ObservableCache("", cacheStore, backgroundScope, testClock, removeFromCacheOnNull = true, values = values)
         cacheStore.persist("key", "a new value")
         cut.get(key = "key").first() shouldBe "a new value"
         values.getAll().size shouldBe 1
@@ -352,7 +357,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `update cache entry when read during transaction after transaction`() = testScope.runTest {
+    fun `update cache entry when read during transaction after transaction`() = runTest {
         val transactionManager = TransactionManagerImpl(NoOpRepositoryTransactionManager)
         launch {
             transactionManager.transaction {
@@ -368,7 +373,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `rollback cache entry when used during transaction`() = testScope.runTest {
+    fun `rollback cache entry when used during transaction`() = runTest {
         val transactionManager = TransactionManagerImpl(NoOpRepositoryTransactionManager)
         cut.update("key1") { "value0" }
         cut.update("key2") { null }
@@ -394,14 +399,14 @@ class ObservableCacheTest : TrixnityBaseTest() {
 
 
     @Test
-    fun `index » call onPut on cache insert`() = testScope.runTest {
+    fun `index » call onPut on cache insert`() = runTest {
         indexedCut.update("key") { "value" }
         indexedCut.index.onPut.value shouldBe "key"
         indexedCut.index.onRemove.value shouldBe null
     }
 
     @Test
-    fun `index » call onSkipPut on cache skip`() = testScope.runTest {
+    fun `index » call onSkipPut on cache skip`() = runTest {
         indexedCut.set("key", "value")
         indexedCut.index.onSkipPut.value shouldBe "key"
         indexedCut.index.onPut.value shouldBe null
@@ -409,7 +414,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `index » call not onPut on existing cache value`() = testScope.runTest {
+    fun `index » call not onPut on existing cache value`() = runTest {
         indexedCut.set("key", "value")
         indexedCut.index.onPut.value = null
         indexedCut.set("key", "value")
@@ -417,7 +422,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `index » call onRemove on cache remove`() = testScope.runTest {
+    fun `index » call onRemove on cache remove`() = runTest {
         indexedCut.update("key") { "value" }
         delay(1.minutes + 1.milliseconds)
         indexedCut.invalidate()
@@ -426,14 +431,14 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `index » call onRemoveALl on clear`() = testScope.runTest {
+    fun `index » call onRemoveALl on clear`() = runTest {
         indexedCut.set("key", "value")
         indexedCut.clear()
         indexedCut.index.onRemoveAllCalled.value shouldBe true
     }
 
     @Test
-    fun `index » wait for index subsciptions before remove from cache`() = testScope.runTest {
+    fun `index » wait for index subsciptions before remove from cache`() = runTest {
         indexedCut.index.subscriptionCount = 1
         indexedCut.update("key") { "value" }
         delay(1.minutes + 1.milliseconds)
@@ -446,7 +451,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `index » allow remove from cache when index subscriptions gt 0 but value==null`() = testScope.runTest {
+    fun `index » allow remove from cache when index subscriptions gt 0 but value==null`() = runTest {
         indexedCut.index.subscriptionCount = 1
         indexedCut.update("key") { null }
         delay(1.minutes + 1.milliseconds)
@@ -455,7 +460,7 @@ class ObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `index » not remove from cache when alreay null on upate`() = testScope.runTest {
+    fun `index » not remove from cache when alreay null on upate`() = runTest {
         val barrier = CompletableDeferred<Unit>()
         val myFlow = async { indexedCut.get("key").onStart { barrier.complete(Unit) }.drop(1).first() }
         barrier.await()
@@ -504,6 +509,7 @@ private class TestIndexedObservableCache(
     name, store, cacheScope, clock, expireDuration
 ) {
     val index = TestObservableCacheIndex<String>()
+
     init {
         addIndex(index)
     }

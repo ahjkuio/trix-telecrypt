@@ -11,18 +11,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.core.MatrixServerException
 import net.folivo.trixnity.core.model.UserId
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
 import kotlin.test.fail
 
-class ServerDiscoveryTest : TrixnityBaseTest() {
-
-    fun CoroutineScope.scopedMockEngine(config: MockEngineConfig.() -> Unit): HttpClientEngine =
-        MockEngine.create {
-            dispatcher = coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
-            config()
-        }.also { engine -> coroutineContext.job.invokeOnCompletion { engine.close() } }
+class ServerDiscoveryTest : TrixnityBaseTest2() {
 
     @Test
     fun `find server from UserId`() = runTest {
@@ -158,6 +152,7 @@ class ServerDiscoveryTest : TrixnityBaseTest() {
         "http://someHost:8008".serverDiscovery(httpClientEngine)
             .getOrThrow() shouldBe Url("http://someHost:8008")
     }
+
     @Test
     fun `fail when cannot get version`() = runTest {
         val httpClientEngine = backgroundScope.scopedMockEngine {
@@ -183,4 +178,11 @@ class ServerDiscoveryTest : TrixnityBaseTest() {
             .exceptionOrNull()
             .shouldBeInstanceOf<MatrixServerException>().statusCode shouldBe HttpStatusCode.NotFound
     }
+
+
+    private fun CoroutineScope.scopedMockEngine(config: MockEngineConfig.() -> Unit): HttpClientEngine =
+        MockEngine.create {
+            dispatcher = coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
+            config()
+        }.also { engine -> coroutineContext.job.invokeOnCompletion { engine.close() } }
 }

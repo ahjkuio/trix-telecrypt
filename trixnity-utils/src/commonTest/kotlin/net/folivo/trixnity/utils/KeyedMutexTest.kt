@@ -1,18 +1,14 @@
 package net.folivo.trixnity.utils
 
-import io.github.oshai.kotlinlogging.Level
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import net.folivo.trixnity.loggingutils.test.*
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 import kotlin.time.Duration
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class KeyedMutexTest : TrixnityBaseTest() {
 
     @Test

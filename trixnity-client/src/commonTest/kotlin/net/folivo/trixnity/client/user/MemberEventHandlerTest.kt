@@ -2,9 +2,9 @@ package net.folivo.trixnity.client.user
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.*
+import net.folivo.trixnity.client.getInMemoryAccountStore
+import net.folivo.trixnity.client.getInMemoryRoomUserStore
+import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.mocks.TransactionManagerMock
 import net.folivo.trixnity.client.store.RoomUser
 import net.folivo.trixnity.core.UserInfo
@@ -15,10 +15,11 @@ import net.folivo.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
 import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.core.model.keys.Key
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class MemberEventHandlerTest : TrixnityBaseTest() {
+class MemberEventHandlerTest : TrixnityBaseTest2() {
 
     private val roomId = RoomId("room", "localhost")
     private val user1 = UserId("user1", "server")
@@ -50,70 +51,65 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
         stateKey = user3.full
     )
 
-    private val testScope = TestScope()
-    private val roomUserStore = deferredLazy {
-        testScope.getInMemoryRoomUserStore().apply {
-            update(user4, roomId) {
-                RoomUser(
+    private val roomUserStore = getInMemoryRoomUserStore {
+        update(user4, roomId) {
+            RoomUser(
+                roomId,
+                user4,
+                "U1 (@user4:server)",
+                StateEvent(
+                    MemberEventContent(displayName = "U1", membership = Membership.BAN),
+                    EventId("\$event4"),
+                    UserId("sender", "server"),
                     roomId,
-                    user4,
-                    "U1 (@user4:server)",
-                    StateEvent(
-                        MemberEventContent(displayName = "U1", membership = Membership.BAN),
-                        EventId("\$event4"),
-                        UserId("sender", "server"),
-                        roomId,
-                        1234,
-                        stateKey = user4.full
-                    )
+                    1234,
+                    stateKey = user4.full
                 )
-            }
+            )
         }
     }
 
-    private val cut = deferredLazy {
-        UserMemberEventHandler(
-            testScope.mockMatrixClientServerApiClient().first,
-            testScope.getInMemoryAccountStore(),
-            roomUserStore(),
-            UserInfo(UserId("alice", "server"), "a", Key.Ed25519Key(null, ""), Key.Curve25519Key(null, "")),
-            TransactionManagerMock(),
-        )
-    }
+    private val cut = UserMemberEventHandler(
+        mockMatrixClientServerApiClient(),
+        getInMemoryAccountStore(),
+        roomUserStore,
+        UserInfo(UserId("alice", "server"), "a", Key.Ed25519Key(null, ""), Key.Curve25519Key(null, "")),
+        TransactionManagerMock(),
+    )
 
     @Test
-    fun `setRoomUser » skip when user already present`() = testScope.runTest {
+    fun `setRoomUser » skip when user already present`() = runTest {
         val event = user1Event.copy(
             content = MemberEventContent(
                 displayName = "U1",
                 membership = Membership.JOIN
             )
         )
-        cut().apply {
+        cut.apply {
             setRoomUser(listOf(event))
             setRoomUser(
                 listOf(event.copy(content = event.content.copy(displayName = "CHANGED!!!"))),
                 skipWhenAlreadyPresent = true
             )
         }
-        roomUserStore().get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "U1", event)
+        roomUserStore.get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "U1", event)
     }
 
     @Test
-    fun `setRoomUser » user is new member » set our displayName to 'DisplayName'`() = testScope.runTest {
+    fun `setRoomUser » user is new member » set our displayName to 'DisplayName'`() = runTest {
         val event = user1Event.copy(
             content = MemberEventContent(
                 displayName = "U1",
                 membership = Membership.JOIN
             )
         )
-        cut().setRoomUser(listOf(event))
-        roomUserStore().get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "U1", event)
+        cut.setRoomUser(listOf(event))
+        roomUserStore.get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "U1", event)
     }
 
     @Test
     fun `setRoomUser » user is member » no other user has same displayName » set our displayName to 'DisplayName'`() =
-        testScope.runTest {
+        runTest {
             setupNoOtherUserHasSameDisplayName()
             val event = user1Event.copy(
                 content = MemberEventContent(
@@ -121,13 +117,13 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
                     membership = Membership.JOIN
                 )
             )
-            cut().setRoomUser(listOf(event))
-            roomUserStore().get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "U1", event)
+            cut.setRoomUser(listOf(event))
+            roomUserStore.get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "U1", event)
         }
 
     @Test
     fun `setRoomUser » user is member » no other user has same displayName » not change our displayName when it has not changed`() =
-        testScope.runTest {
+        runTest {
             setupNoOtherUserHasSameDisplayName()
             val event = user1Event.copy(
                 content = MemberEventContent(
@@ -135,17 +131,17 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
                     membership = Membership.JOIN
                 )
             )
-            cut().setRoomUser(listOf(event))
-            roomUserStore().get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "OLD", event)
+            cut.setRoomUser(listOf(event))
+            roomUserStore.get(user1, roomId).first() shouldBe RoomUser(roomId, user1, "OLD", event)
         }
 
     @Test
     fun `setRoomUser » user is member » no other user has same displayName » set our displayName to user server when no displayName set`() =
-        testScope.runTest {
+        runTest {
             setupNoOtherUserHasSameDisplayName()
             val event = user1Event.copy(content = MemberEventContent(membership = Membership.JOIN))
-            cut().setRoomUser(listOf(event))
-            roomUserStore().get(user1, roomId).first() shouldBe RoomUser(
+            cut.setRoomUser(listOf(event))
+            roomUserStore.get(user1, roomId).first() shouldBe RoomUser(
                 roomId,
                 user1,
                 "@user1:server",
@@ -155,12 +151,12 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is member » no other user has same displayName » set our displayName to user server when displayName is empty`() =
-        testScope.runTest {
+        runTest {
             setupNoOtherUserHasSameDisplayName()
             val event =
                 user1Event.copy(content = MemberEventContent(displayName = "", membership = Membership.JOIN))
-            cut().setRoomUser(listOf(event))
-            roomUserStore().get(user1, roomId).first() shouldBe RoomUser(
+            cut.setRoomUser(listOf(event))
+            roomUserStore.get(user1, roomId).first() shouldBe RoomUser(
                 roomId,
                 user1,
                 "@user1:server",
@@ -170,16 +166,16 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is member » one other user has same displayName » set displayName of the other and us to 'DisplayName user1 server'`() =
-        testScope.runTest {
+        runTest {
             setupUserIsMember()
             val event2 =
                 user2Event.copy(content = MemberEventContent(displayName = "U1", membership = Membership.JOIN))
-            roomUserStore().update(user2, roomId) { RoomUser(roomId, user2, "U1", event2) }
+            roomUserStore.update(user2, roomId) { RoomUser(roomId, user2, "U1", event2) }
             val event = user1Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.JOIN)
             )
-            cut().setRoomUser(listOf(event))
-            roomUserStore().apply {
+            cut.setRoomUser(listOf(event))
+            roomUserStore.apply {
                 get(user1, roomId).first() shouldBe RoomUser(
                     roomId, user1, "U1 (@user1:server)", event
                 )
@@ -191,19 +187,19 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is member » one other user has same displayName » evaluate events from server multiple times and still be correct`() =
-        testScope.runTest {
+        runTest {
             setupUserIsMember()
             val event2 =
                 user2Event.copy(content = MemberEventContent(displayName = "U1", membership = Membership.JOIN))
-            roomUserStore().update(user2, roomId) { RoomUser(roomId, user2, "U1", event2) }
+            roomUserStore.update(user2, roomId) { RoomUser(roomId, user2, "U1", event2) }
             val event = user1Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.JOIN)
             )
-            cut().apply {
+            cut.apply {
                 setRoomUser(listOf(event))
                 setRoomUser(listOf(event))
             }
-            roomUserStore().apply {
+            roomUserStore.apply {
                 get(user1, roomId).first() shouldBe RoomUser(
                     roomId, user1, "U1 (@user1:server)", event
                 )
@@ -215,7 +211,7 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is member » one other user has same displayName » find collision in same list`() =
-        testScope.runTest {
+        runTest {
             setupUserIsMember()
             val user2EventJoin = user2Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.JOIN)
@@ -223,8 +219,8 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
             val user3EventJoin = user3Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.JOIN)
             )
-            cut().setRoomUser(listOf(user2EventJoin, user3EventJoin))
-            roomUserStore().apply {
+            cut.setRoomUser(listOf(user2EventJoin, user3EventJoin))
+            roomUserStore.apply {
                 get(user2, roomId).first() shouldBe RoomUser(
                     roomId, user2, "U1 (@user2:server)", user2EventJoin
                 )
@@ -236,23 +232,23 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is member » two other users have same displayName » set our displayName to 'DisplayName user server'`() =
-        testScope.runTest {
+        runTest {
             setupUserIsMember()
             val event2 =
                 user2Event.copy(content = MemberEventContent(displayName = "U1", membership = Membership.JOIN))
-            roomUserStore().update(user2, roomId) {
+            roomUserStore.update(user2, roomId) {
                 RoomUser(roomId, user2, "U1 (@user2:server)", event2)
             }
             val event3 =
                 user3Event.copy(content = MemberEventContent(displayName = "U1", membership = Membership.JOIN))
-            roomUserStore().update(user3, roomId) {
+            roomUserStore.update(user3, roomId) {
                 RoomUser(roomId, user3, "U1 (@user3:server)", event3)
             }
             val event = user1Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.JOIN)
             )
-            cut().setRoomUser(listOf(event))
-            roomUserStore().apply {
+            cut.setRoomUser(listOf(event))
+            roomUserStore.apply {
                 get(user1, roomId).first() shouldBe RoomUser(
                     roomId, user1, "U1 (@user1:server)", event
                 )
@@ -267,42 +263,42 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is member » one other user has same old displayName » set displayName of the other to 'DisplayName'`() =
-        testScope.runTest {
+        runTest {
             setupUserIsMember()
             val event2 =
                 user2Event.copy(content = MemberEventContent(displayName = "OLD", membership = Membership.JOIN))
-            roomUserStore().update(user2, roomId) {
+            roomUserStore.update(user2, roomId) {
                 RoomUser(roomId, user2, "OLD (@user2:server)", event2)
             }
             val event = user1Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.JOIN)
             )
-            cut().setRoomUser(listOf(event))
-            roomUserStore().get(user2, roomId).first() shouldBe RoomUser(
+            cut.setRoomUser(listOf(event))
+            roomUserStore.get(user2, roomId).first() shouldBe RoomUser(
                 roomId, user2, "OLD", event2
             )
         }
 
     @Test
     fun `setRoomUser » user is member » two other users have same old displayName » keep displayName of the others'`() =
-        testScope.runTest {
+        runTest {
             setupUserIsMember()
             val event2 =
                 user2Event.copy(content = MemberEventContent(displayName = "OLD", membership = Membership.JOIN))
-            roomUserStore().update(user2, roomId) {
+            roomUserStore.update(user2, roomId) {
                 RoomUser(roomId, user2, "OLD (@user2:server)", event2)
             }
             val event3 =
                 user3Event.copy(content = MemberEventContent(displayName = "OLD", membership = Membership.JOIN))
-            roomUserStore().update(user3, roomId) {
+            roomUserStore.update(user3, roomId) {
                 RoomUser(roomId, user3, "OLD (@user3:server)", event3)
             }
             val event = user1Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.JOIN)
             )
-            cut().setRoomUser(listOf(event))
+            cut.setRoomUser(listOf(event))
 
-            roomUserStore().apply {
+            roomUserStore.apply {
                 get(user2, roomId).first() shouldBe RoomUser(
                     roomId, user2, "OLD (@user2:server)", event2
                 )
@@ -314,16 +310,16 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is not member anymore » one other user has same displayName » set displayName of the other to 'DisplayName'`() =
-        testScope.runTest {
+        runTest {
             setupUserIsNotMemberAnymore()
             val event2 =
                 user2Event.copy(content = MemberEventContent(displayName = "U1", membership = Membership.JOIN))
-            roomUserStore().update(user2, roomId) { RoomUser(roomId, user2, "U1", event2) }
+            roomUserStore.update(user2, roomId) { RoomUser(roomId, user2, "U1", event2) }
             val event = user1Event.copy(
                 content = MemberEventContent(displayName = "U1", membership = Membership.BAN)
             )
-            cut().setRoomUser(listOf(event))
-            roomUserStore().apply {
+            cut.setRoomUser(listOf(event))
+            roomUserStore.apply {
                 get(user1, roomId).first() shouldBe RoomUser(
                     roomId, user1, "U1", event
                 )
@@ -335,16 +331,16 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     @Test
     fun `setRoomUser » user is not member anymore » two other users have same displayName » keep displayName of the others`() =
-        testScope.runTest {
+        runTest {
             setupUserIsNotMemberAnymore()
             val event2 =
                 user2Event.copy(content = MemberEventContent(displayName = "U1", membership = Membership.JOIN))
-            roomUserStore().update(user2, roomId) {
+            roomUserStore.update(user2, roomId) {
                 RoomUser(roomId, user2, "U1 (@user2:server)", event2)
             }
             val event3 =
                 user3Event.copy(content = MemberEventContent(displayName = "U1", membership = Membership.JOIN))
-            roomUserStore().update(user3, roomId) {
+            roomUserStore.update(user3, roomId) {
                 RoomUser(roomId, user3, "U1 (@user3:server)", event3)
             }
             val event = user1Event.copy(
@@ -353,8 +349,8 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
                     membership = Membership.LEAVE
                 )
             )
-            cut().setRoomUser(listOf(event))
-            roomUserStore().apply {
+            cut.setRoomUser(listOf(event))
+            roomUserStore.apply {
                 get(user1, roomId).first() shouldBe RoomUser(
                     roomId, user1, "U1 (@user1:server)", event
                 )
@@ -369,7 +365,7 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
 
     private suspend fun setupNoOtherUserHasSameDisplayName() {
         setupUserIsMember()
-        roomUserStore().update(user2, roomId) {
+        roomUserStore.update(user2, roomId) {
             RoomUser(
                 roomId,
                 user2,
@@ -385,7 +381,7 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
     }
 
     private suspend fun setupUserIsMember() {
-        roomUserStore().update(user1, roomId) {
+        roomUserStore.update(user1, roomId) {
             RoomUser(
                 roomId,
                 user1,
@@ -396,7 +392,7 @@ class MemberEventHandlerTest : TrixnityBaseTest() {
     }
 
     private suspend fun setupUserIsNotMemberAnymore() {
-        roomUserStore().update(user1, roomId) {
+        roomUserStore.update(user1, roomId) {
             RoomUser(
                 roomId,
                 user1,

@@ -2,10 +2,7 @@ package net.folivo.trixnity.client.store
 
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.client.MatrixClientConfiguration
-import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.eventually
 import net.folivo.trixnity.client.mocks.RepositoryTransactionManagerMock
 import net.folivo.trixnity.client.store.cache.ObservableCacheStatisticCollector
@@ -14,13 +11,13 @@ import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.keys.KeyValue.Ed25519KeyValue
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
 
-class OlmStoreTest : TrixnityBaseTest() {
-
-    private val testScope = TestScope()
+class OlmStoreTest : TrixnityBaseTest2() {
 
     private val olmAccountRepository = InMemoryOlmAccountRepository() as OlmAccountRepository
     private val inboundMegolmSessionRepository =
@@ -37,7 +34,7 @@ class OlmStoreTest : TrixnityBaseTest() {
         MatrixClientConfiguration(),
         ObservableCacheStatisticCollector(),
         testScope.backgroundScope,
-        testScope.TestClock(),
+        testScope.testClock,
     )
 
     private val session = StoredInboundMegolmSession(
@@ -53,7 +50,7 @@ class OlmStoreTest : TrixnityBaseTest() {
     )
 
     @Test
-    fun `init » load values from database`() = testScope.runTest {
+    fun `init » load values from database`() = runTest {
         olmAccountRepository.save(1, "olm_account")
 
         cut.init(this)
@@ -63,7 +60,7 @@ class OlmStoreTest : TrixnityBaseTest() {
 
     @Test
     fun `init » start job which saves changes to database and fills notBackedUp inbound megolm sessions`() =
-        testScope.runTest {
+        runTest {
             inboundMegolmSessionRepository.save(
                 InboundMegolmSessionRepositoryKey(
                     sessionId = "session1",
@@ -108,7 +105,7 @@ class OlmStoreTest : TrixnityBaseTest() {
         }
 
     @Test
-    fun `updateInboundMegolmSession » add and remove to notBackedUpInboundMegolmSessions`() = testScope.runTest {
+    fun `updateInboundMegolmSession » add and remove to notBackedUpInboundMegolmSessions`() = runTest {
         cut.updateInboundMegolmSession(session.sessionId, session.roomId) { session }
         cut.notBackedUpInboundMegolmSessions.value.values shouldBe setOf(session)
         cut.updateInboundMegolmSession(session.sessionId, session.roomId) {

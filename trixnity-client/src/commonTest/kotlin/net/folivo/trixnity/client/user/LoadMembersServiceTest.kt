@@ -2,13 +2,11 @@ package net.folivo.trixnity.client.user
 
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
 import net.folivo.trixnity.client.*
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.clientserverapi.client.SyncState
 import net.folivo.trixnity.clientserverapi.model.rooms.GetMembers
 import net.folivo.trixnity.core.model.EventId
@@ -19,14 +17,15 @@ import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership.JOIN
 import net.folivo.trixnity.core.model.events.m.room.Membership.LEAVE
 import net.folivo.trixnity.core.subscribeContent
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class LoadMembersServiceTest : TrixnityBaseTest() {
+class LoadMembersServiceTest : TrixnityBaseTest2() {
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
     private val roomId = simpleRoom.roomId
@@ -48,44 +47,34 @@ class LoadMembersServiceTest : TrixnityBaseTest() {
         stateKey = bob.full
     )
 
-    private val testScope = TestScope()
+    private val roomStore = getInMemoryRoomStore()
 
-    private val roomStore = deferredLazy { testScope.getInMemoryRoomStore() }
-    
-    private val api: MatrixClientServerApiClient
-    private val apiConfig: PortableMockEngineConfig
-    
-    init {
-        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient()
-        api = newApi
-        apiConfig = newApiConfig
-    }
-    
+    private val apiConfig = PortableMockEngineConfig()
+    private val api = mockMatrixClientServerApiClient(config = apiConfig)
+
     private val currentSyncState = MutableStateFlow(SyncState.RUNNING)
 
-    private val cut = deferredLazy {
-        LoadMembersServiceImpl(
-            roomStore = roomStore(),
-            lazyMemberEventHandlers = listOf(),
-            currentSyncState = CurrentSyncState(currentSyncState),
-            api = api,
-            scope = testScope.backgroundScope,
-        )
-    }
+    private val cut = LoadMembersServiceImpl(
+        roomStore = roomStore,
+        lazyMemberEventHandlers = listOf(),
+        currentSyncState = CurrentSyncState(currentSyncState),
+        api = api,
+        scope = testScope.backgroundScope,
+    )
 
     @Test
-    fun `invoke » do nothing when members already loaded`() = testScope.runTest {
+    fun `invoke » do nothing when members already loaded`() = runTest {
         val storedRoom = simpleRoom.copy(roomId = roomId, membersLoaded = true)
-        roomStore().update(roomId) { storedRoom }
-        cut()(roomId, true)
+        roomStore.update(roomId) { storedRoom }
+        cut(roomId, true)
 
         continually(500.milliseconds) {
-            roomStore().get(roomId).first() shouldBe storedRoom
+            roomStore.get(roomId).first() shouldBe storedRoom
         }
     }
 
     @Test
-    fun `invoke » load members`() = testScope.runTest {
+    fun `invoke » load members`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(GetMembers(roomId, notMembership = LEAVE)) {
                 GetMembers.Response(
@@ -94,18 +83,18 @@ class LoadMembersServiceTest : TrixnityBaseTest() {
             }
         }
         val storedRoom = simpleRoom.copy(roomId = roomId, membersLoaded = false)
-        roomStore().update(roomId) { storedRoom }
+        roomStore.update(roomId) { storedRoom }
         val newMemberEvents = mutableListOf<Event<MemberEventContent>>()
         api.sync.subscribeContent<MemberEventContent> {
             newMemberEvents += it
         }
-        cut()(roomId, true)
-        roomStore().get(roomId).first { it?.membersLoaded == true }?.membersLoaded shouldBe true
+        cut(roomId, true)
+        roomStore.get(roomId).first { it?.membersLoaded == true }?.membersLoaded shouldBe true
         newMemberEvents shouldContainExactly listOf(aliceEvent, bobEvent)
     }
 
     @Test
-    fun `invoke » do nothing when room not loaded yet`() = testScope.runTest {
+    fun `invoke » do nothing when room not loaded yet`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(GetMembers(roomId, notMembership = LEAVE)) {
                 GetMembers.Response(
@@ -119,17 +108,17 @@ class LoadMembersServiceTest : TrixnityBaseTest() {
         }
 
         val loadMembers = launch {
-            cut()(roomId, true)
+            cut(roomId, true)
         }
 
         delay(1.seconds)
         loadMembers.isCompleted shouldBe false
 
-        roomStore().update(roomId) { simpleRoom.copy(roomId = roomId, membersLoaded = false) }
+        roomStore.update(roomId) { simpleRoom.copy(roomId = roomId, membersLoaded = false) }
 
         delay(1.seconds)
         loadMembers.join()
-        roomStore().get(roomId).first { it?.membersLoaded == true }?.membersLoaded shouldBe true
+        roomStore.get(roomId).first { it?.membersLoaded == true }?.membersLoaded shouldBe true
         loadMembers.isCompleted shouldBe true
         newMemberEvents shouldContainExactly listOf(aliceEvent, bobEvent)
     }

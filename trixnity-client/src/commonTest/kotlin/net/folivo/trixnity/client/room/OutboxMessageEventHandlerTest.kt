@@ -8,15 +8,11 @@ import io.ktor.http.*
 import io.ktor.http.ContentType.Image.PNG
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.MediaServiceMock
 import net.folivo.trixnity.client.mocks.RoomEventEncryptionServiceMock
@@ -28,7 +24,6 @@ import net.folivo.trixnity.client.room.outbox.defaultOutboxMessageMediaUploaderM
 import net.folivo.trixnity.client.store.Room
 import net.folivo.trixnity.client.store.RoomOutboxMessage
 import net.folivo.trixnity.client.store.repository.RoomOutboxMessageRepositoryKey
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.clientserverapi.client.SyncState
 import net.folivo.trixnity.clientserverapi.model.media.FileTransferProgress
 import net.folivo.trixnity.clientserverapi.model.rooms.SendEventResponse
@@ -44,7 +39,9 @@ import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.events.m.room.ThumbnailInfo
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.testutils.CustomErrorResponse
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -54,15 +51,13 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
+class OutboxMessageEventHandlerTest : TrixnityBaseTest2() {
+
+    init {
+        testScope.testScheduler.advanceTimeBy(10.days)
+    }
 
     private val room = simpleRoom.roomId
-
-    private val testScope = TestScope().apply {
-        advanceTimeBy(10.days)
-    }
-    private val clock = testScope.TestClock()
 
     private val currentSyncState = MutableStateFlow(SyncState.RUNNING)
     private val roomEventDecryptionServiceMock = RoomEventEncryptionServiceMock(useInput = true)
@@ -70,58 +65,51 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
     private val roomServiceMock = RoomServiceMock().apply {
         rooms.value = mapOf(room to MutableStateFlow(Room(room)))
     }
-    
-    private val roomOutboxMessageStore = deferredLazy { testScope.getInMemoryRoomOutboxMessageStore() }
 
-    private val api: MatrixClientServerApiClient
-    private val apiConfig: PortableMockEngineConfig
+    private val roomOutboxMessageStore = getInMemoryRoomOutboxMessageStore()
 
-    init {
-        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient()
-        api = newApi
-        apiConfig = newApiConfig
-    }
 
-    private val cut = deferredLazy {
-        OutboxMessageEventHandler(
-            MatrixClientConfiguration().apply {
-                deleteSentOutboxMessageDelay = 10.seconds
-            },
-            api,
-            listOf(roomEventDecryptionServiceMock),
-            mediaServiceMock,
-            roomOutboxMessageStore(),
-            defaultOutboxMessageMediaUploaderMappings,
-            CurrentSyncState(currentSyncState),
-            UserInfo(UserId("user", "server"), "device", Key.Ed25519Key(null, ""), Key.Curve25519Key(null, "")),
-            TransactionManagerMock(),
-            clock,
-        )
-    }
+    private val apiConfig = PortableMockEngineConfig()
+    private val api = mockMatrixClientServerApiClient(config = apiConfig)
+
+    private val cut = OutboxMessageEventHandler(
+        MatrixClientConfiguration().apply {
+            deleteSentOutboxMessageDelay = 10.seconds
+        },
+        api,
+        listOf(roomEventDecryptionServiceMock),
+        mediaServiceMock,
+        roomOutboxMessageStore,
+        defaultOutboxMessageMediaUploaderMappings,
+        CurrentSyncState(currentSyncState),
+        UserInfo(UserId("user", "server"), "device", Key.Ed25519Key(null, ""), Key.Curve25519Key(null, "")),
+        TransactionManagerMock(),
+        testScope.testClock,
+    )
 
     @Test
-    fun `removeOldOutboxMessages » remove old outbox messages`() = testScope.runTest {
+    fun `removeOldOutboxMessages » remove old outbox messages`() = runTest {
         val content = RoomMessageEventContent.TextBased.Text("")
-        val outbox1 = RoomOutboxMessage(room, "transaction1", content, clock.now())
+        val outbox1 = RoomOutboxMessage(room, "transaction1", content, testClock.now())
         val outbox2 =
-            RoomOutboxMessage(room, "transaction2", content, clock.now(), clock.now() - 11.seconds)
-        val outbox3 = RoomOutboxMessage(room, "transaction3", content, clock.now(), clock.now())
+            RoomOutboxMessage(room, "transaction2", content, testClock.now(), testClock.now() - 11.seconds)
+        val outbox3 = RoomOutboxMessage(room, "transaction3", content, testClock.now(), testClock.now())
 
-        with(roomOutboxMessageStore()) {
+        with(roomOutboxMessageStore) {
             update(outbox1.roomId, outbox1.transactionId) { outbox1 }
             update(outbox2.roomId, outbox2.transactionId) { outbox2 }
             update(outbox3.roomId, outbox3.transactionId) { outbox3 }
         }
 
         eventually(3.seconds) {// we need this, because the cache may not be fast enough
-            cut().removeOldOutboxMessages()
-            roomOutboxMessageStore().getAll().flattenValues().first() shouldContainExactly listOf(outbox1, outbox3)
+            cut.removeOldOutboxMessages()
+            roomOutboxMessageStore.getAll().flattenValues().first() shouldContainExactly listOf(outbox1, outbox3)
         }
     }
 
     @Test
     fun `processOutboxMessages » wait until connected upload media send message and mark outbox message as sent`() =
-        testScope.runTest {
+        runTest {
             val mxcUrl = "mxc://dino"
             val cacheUrl = "cache://unicorn"
             val message1 =
@@ -129,17 +117,17 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
                     room,
                     "transaction1",
                     RoomMessageEventContent.FileBased.Image("hi.png", url = cacheUrl),
-                    clock.now(),
+                    testClock.now(),
                 )
             val message2 =
                 RoomOutboxMessage(
                     room,
                     "transaction2",
                     RoomMessageEventContent.TextBased.Text("hi"),
-                    clock.now()
+                    testClock.now()
                 )
 
-            with(roomOutboxMessageStore()) {
+            with(roomOutboxMessageStore) {
                 update(message1.roomId, message1.transactionId) { message1 }
                 update(message2.roomId, message2.transactionId) { message2 }
             }
@@ -164,13 +152,13 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
             currentSyncState.value = SyncState.STARTED
 
             backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                cut().processOutboxMessages(roomOutboxMessageStore().getAll())
+                cut.processOutboxMessages(roomOutboxMessageStore.getAll())
             }
-            
+
             currentSyncState.value = SyncState.RUNNING
             mediaServiceMock.uploadMediaCalled.first { it == cacheUrl }
             eventually(3.seconds) {// we need this, because the cache may not be fast enough
-                val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+                val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
                 outboxMessages shouldHaveSize 2
                 outboxMessages[0].sentAt shouldNotBe null
                 outboxMessages[1].sentAt shouldNotBe null
@@ -179,11 +167,11 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
 
     @Test
-    fun `processOutboxMessages » encrypt events in encrypted rooms`() = testScope.runTest {
+    fun `processOutboxMessages » encrypt events in encrypted rooms`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val message =
-            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), clock.now())
-        roomOutboxMessageStore().update(message.roomId, message.transactionId) { message }
+            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), testClock.now())
+        roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         val megolmEventContent =
             MegolmEncryptedMessageEventContent(
                 "cipher",
@@ -203,10 +191,10 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
         roomEventDecryptionServiceMock.returnEncrypt = Result.success(megolmEventContent)
 
-        backgroundScope.launch { cut().processOutboxMessages(roomOutboxMessageStore().getAll()) }
+        backgroundScope.launch { cut.processOutboxMessages(roomOutboxMessageStore.getAll()) }
 
         eventually(3.seconds) {// we need this, because the cache may not be fast enough
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages.first().sentAt shouldNotBe null
         }
@@ -214,16 +202,16 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `processOutboxMessages » not send messages multiple times`() = testScope.runTest {
+    fun `processOutboxMessages » not send messages multiple times`() = runTest {
         val message =
             RoomOutboxMessage(
                 room,
                 "transaction1",
                 RoomMessageEventContent.TextBased.Text("hi"),
-                clock.now(),
+                testClock.now(),
             )
         val sendMessageEventCalled = MutableStateFlow(0)
-        roomOutboxMessageStore().update(message.roomId, message.transactionId) { message }
+        roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         apiConfig.endpoints {
             matrixJsonEndpoint(
                 SendMessageEvent(room, "m.room.message", "transaction1"),
@@ -235,7 +223,7 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         currentSyncState.value = SyncState.RUNNING
 
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            cut().processOutboxMessages(
+            cut.processOutboxMessages(
                 flowOf(
                     mapOf(RoomOutboxMessageRepositoryKey(message.roomId, message.transactionId) to flowOf(message)),
                     mapOf(RoomOutboxMessageRepositoryKey(message.roomId, message.transactionId) to flowOf(message)),
@@ -251,10 +239,10 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `processOutboxMessages » retry on sending error`() = testScope.runTest {
+    fun `processOutboxMessages » retry on sending error`() = runTest {
         val message =
-            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), clock.now())
-        roomOutboxMessageStore().update(message.roomId, message.transactionId) { message }
+            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), testClock.now())
+        roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         var call = 0
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -270,20 +258,20 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
         currentSyncState.value = SyncState.RUNNING
 
-        backgroundScope.launch { cut().processOutboxMessages(roomOutboxMessageStore().getAll()) }
+        backgroundScope.launch { cut.processOutboxMessages(roomOutboxMessageStore.getAll()) }
 
         eventually(3.seconds) {// we need this, because the cache may not be fast enough
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages.first().sentAt shouldNotBe null
         }
     }
 
     @Test
-    fun `processOutboxMessages » not retry on MatrixServerException`() = testScope.runTest {
+    fun `processOutboxMessages » not retry on MatrixServerException`() = runTest {
         val message =
-            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), clock.now())
-        roomOutboxMessageStore().update(message.roomId, message.transactionId) { message }
+            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), testClock.now())
+        roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         var call = 0
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -299,10 +287,10 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
         currentSyncState.value = SyncState.RUNNING
 
-        backgroundScope.launch { cut().processOutboxMessages(roomOutboxMessageStore().getAll()) }
+        backgroundScope.launch { cut.processOutboxMessages(roomOutboxMessageStore.getAll()) }
 
         eventually(3.seconds) {// we need this, because the cache may not be fast enough
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages.first().sentAt shouldBe null
             outboxMessages.first().sendError shouldNotBe null
@@ -310,10 +298,10 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `processOutboxMessages » not retry on ResponseException`() = testScope.runTest {
+    fun `processOutboxMessages » not retry on ResponseException`() = runTest {
         val message =
-            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), clock.now())
-        roomOutboxMessageStore().update(message.roomId, message.transactionId) { message }
+            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), testClock.now())
+        roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         var call = 0
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -329,10 +317,10 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
         currentSyncState.value = SyncState.RUNNING
 
-        backgroundScope.launch { cut().processOutboxMessages(roomOutboxMessageStore().getAll()) }
+        backgroundScope.launch { cut.processOutboxMessages(roomOutboxMessageStore.getAll()) }
 
         eventually(3.seconds) {// we need this, because the cache may not be fast enough
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages.first().sentAt shouldBe null
             outboxMessages.first().sendError shouldNotBe null
@@ -340,10 +328,10 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `processOutboxMessages » retry on MatrixServerException rate limit`() = testScope.runTest {
+    fun `processOutboxMessages » retry on MatrixServerException rate limit`() = runTest {
         val message =
-            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), clock.now())
-        roomOutboxMessageStore().update(message.roomId, message.transactionId) { message }
+            RoomOutboxMessage(room, "transaction", RoomMessageEventContent.TextBased.Text("hi"), testClock.now())
+        roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         var call = 0
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -364,22 +352,22 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
         currentSyncState.value = SyncState.RUNNING
 
-        backgroundScope.launch { cut().processOutboxMessages(roomOutboxMessageStore().getAll()) }
+        backgroundScope.launch { cut.processOutboxMessages(roomOutboxMessageStore.getAll()) }
 
         retry(100, 200.seconds, 30.milliseconds) {// we need this, because the cache may not be fast enough
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages.first().sentAt shouldBe null
         }
         eventually(3.seconds) {// we need this, because the cache may not be fast enough
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages.first().sentAt shouldBe null
         }
     }
 
     @Test
-    fun `processOutboxMessages » not send message if sending was cancelled during upload`() = testScope.runTest {
+    fun `processOutboxMessages » not send message if sending was cancelled during upload`() = runTest {
         val mxcUrl = "mxc://dino"
         val cacheUrl = "cache://unicorn"
         val message1 =
@@ -387,17 +375,17 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
                 room,
                 "abortedMessage",
                 RoomMessageEventContent.FileBased.Image("hi.png", url = cacheUrl),
-                clock.now(),
+                testClock.now(),
             )
         val message2 =
             RoomOutboxMessage(
                 room,
                 "unabortedMessage",
                 RoomMessageEventContent.TextBased.Text("Nachricht"),
-                clock.now(),
+                testClock.now(),
             )
 
-        with(roomOutboxMessageStore()) {
+        with(roomOutboxMessageStore) {
             deleteAll()
             update(message1.roomId, message1.transactionId) { message1 }
             update(message2.roomId, message2.transactionId) { message2 }
@@ -422,24 +410,24 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
         currentSyncState.value = SyncState.STARTED
 
-        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { cut().processOutboxMessages(roomOutboxMessageStore().getAll()) }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { cut.processOutboxMessages(roomOutboxMessageStore.getAll()) }
 
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
             delay(100)
-            roomOutboxMessageStore().update(message1.roomId, message1.transactionId) { null }
+            roomOutboxMessageStore.update(message1.roomId, message1.transactionId) { null }
         }
         currentSyncState.value = SyncState.RUNNING
         mediaServiceMock.uploadMediaCalled.first { it == cacheUrl }
 
         eventually(5.seconds) {// we need this, because the cache may not be fast enough
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages[0].sentAt shouldNotBe null
         }
     }
 
     @Test
-    fun `processOutboxMessages » monitor upload on a file with thumbnail correctly`() = testScope.runTest {
+    fun `processOutboxMessages » monitor upload on a file with thumbnail correctly`() = runTest {
         val thumbnailInfo = ThumbnailInfo(15, 15, "image/png", 10)
         mediaServiceMock.uploadTimer.value = 100
         mediaServiceMock.returnPrepareUploadMedia.add("mediaCacheUrl")
@@ -463,9 +451,9 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         message shouldNotBe null
         val message1 = RoomOutboxMessage(
             room, "message with thumbnail", message as MessageEventContent,
-            clock.now()
+            testClock.now()
         )
-        roomOutboxMessageStore().update(message1.roomId, message1.transactionId) { message1 }
+        roomOutboxMessageStore.update(message1.roomId, message1.transactionId) { message1 }
         var sendEventCalled = false
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -483,17 +471,17 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         }
 
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            cut().processOutboxMessages(roomOutboxMessageStore().getAll())
+            cut.processOutboxMessages(roomOutboxMessageStore.getAll())
         }
 
         currentSyncState.value = SyncState.RUNNING
         eventually(3.seconds) {
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages[0].mediaUploadProgress.value shouldBe FileTransferProgress(0, 35)
         }
         eventually(3.seconds) {
-            val outboxMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboxMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboxMessages shouldHaveSize 1
             outboxMessages[0].mediaUploadProgress.value shouldBe FileTransferProgress(35, 35)
         }

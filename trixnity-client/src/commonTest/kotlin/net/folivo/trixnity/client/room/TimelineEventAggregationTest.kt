@@ -3,8 +3,6 @@ package net.folivo.trixnity.client.room
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.MediaServiceMock
 import net.folivo.trixnity.client.mocks.RoomEventEncryptionServiceMock
@@ -22,47 +20,41 @@ import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.RelationType
 import net.folivo.trixnity.core.model.events.m.ServerAggregation
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class TimelineEventAggregationTest : TrixnityBaseTest() {
+class TimelineEventAggregationTest : TrixnityBaseTest2() {
 
     private val room = simpleRoom.roomId
 
-    private val testScope = TestScope()
-
-    private val roomStore = deferredLazy { testScope.getInMemoryRoomStore() }
-    private val roomAccountDataStore = deferredLazy { testScope.getInMemoryRoomAccountDataStore() }
-    private val roomStateStore = deferredLazy { testScope.getInMemoryRoomStateStore() }
-    private val roomTimelineStore = deferredLazy { testScope.getInMemoryRoomTimelineStore() }
-    private val roomOutboxMessageStore = deferredLazy { testScope.getInMemoryRoomOutboxMessageStore() }
+    private val roomTimelineStore = getInMemoryRoomTimelineStore()
 
     private val mediaServiceMock = MediaServiceMock()
     private val roomEventDecryptionServiceMock = RoomEventEncryptionServiceMock()
 
     private val currentSyncState = MutableStateFlow(SyncState.STOPPED)
+    private val api = mockMatrixClientServerApiClient()
 
-    private val cut = deferredLazy {
-        val api = testScope.mockMatrixClientServerApiClient().first
-        RoomServiceImpl(
-            api = api,
-            roomStore = roomStore(),
-            roomStateStore = roomStateStore(),
-            roomAccountDataStore = roomAccountDataStore(),
-            roomTimelineStore = roomTimelineStore(),
-            roomOutboxMessageStore = roomOutboxMessageStore(),
-            roomEventEncryptionServices = listOf(roomEventDecryptionServiceMock),
-            mediaService = mediaServiceMock,
-            forgetRoomService = {},
-            userInfo = simpleUserInfo,
-            timelineEventHandler = TimelineEventHandlerMock(),
-            clock = testScope.TestClock(),
-            config = MatrixClientConfiguration(),
-            typingEventHandler = TypingEventHandlerImpl(api),
-            currentSyncState = CurrentSyncState(currentSyncState),
-            scope = testScope.backgroundScope
-        )
-    }
+    private val cut = RoomServiceImpl(
+        api = api,
+        roomStore = getInMemoryRoomStore(),
+        roomStateStore = getInMemoryRoomStateStore(),
+        roomAccountDataStore = getInMemoryRoomAccountDataStore(),
+        roomTimelineStore = roomTimelineStore,
+        roomOutboxMessageStore = getInMemoryRoomOutboxMessageStore(),
+        roomEventEncryptionServices = listOf(roomEventDecryptionServiceMock),
+        mediaService = mediaServiceMock,
+        forgetRoomService = {},
+        userInfo = simpleUserInfo,
+        timelineEventHandler = TimelineEventHandlerMock(),
+        clock = testScope.testClock,
+        config = MatrixClientConfiguration(),
+        typingEventHandler = TypingEventHandlerImpl(api),
+        currentSyncState = CurrentSyncState(currentSyncState),
+        scope = testScope.backgroundScope
+    )
 
     private fun timelineEvent(
         id: String,
@@ -88,22 +80,22 @@ class TimelineEventAggregationTest : TrixnityBaseTest() {
         )
 
     @Test
-    fun `use latest replacement from same sender`() = testScope.runTest {
+    fun `use latest replacement from same sender`() = runTest {
         getTimelineEventReplaceAggregationSetup()
-        roomTimelineStore().apply {
+        roomTimelineStore.apply {
             addRelation(TimelineEventRelation(room, EventId("2"), RelationType.Replace, EventId("1")))
             addRelation(TimelineEventRelation(room, EventId("3"), RelationType.Replace, EventId("1")))
             addRelation(TimelineEventRelation(room, EventId("4"), RelationType.Replace, EventId("1")))
         }
 
-        cut().getTimelineEventReplaceAggregation(room, EventId("1")).first() shouldBe
+        cut.getTimelineEventReplaceAggregation(room, EventId("1")).first() shouldBe
                 TimelineEventAggregation.Replace(EventId("3"), listOf(EventId("2"), EventId("3")))
     }
 
     @Test
-    fun `fallback to server aggregation when newer`() = testScope.runTest {
+    fun `fallback to server aggregation when newer`() = runTest {
         getTimelineEventReplaceAggregationSetup()
-        roomTimelineStore().apply {
+        roomTimelineStore.apply {
             addAll(
                 listOf(
                     timelineEvent(
@@ -115,7 +107,7 @@ class TimelineEventAggregationTest : TrixnityBaseTest() {
             addRelation(TimelineEventRelation(room, EventId("2"), RelationType.Replace, EventId("1")))
         }
 
-        cut().getTimelineEventReplaceAggregation(room, EventId("1")).first() shouldBe
+        cut.getTimelineEventReplaceAggregation(room, EventId("1")).first() shouldBe
                 TimelineEventAggregation.Replace(EventId("3"), listOf(EventId("2"), EventId("3")))
     }
 
@@ -146,9 +138,9 @@ class TimelineEventAggregationTest : TrixnityBaseTest() {
     )
 
     @Test
-    fun `getTimelineEventReactionAggregation » load reactions`() = testScope.runTest {
+    fun `getTimelineEventReactionAggregation » load reactions`() = runTest {
         getTimelineEventReactionAggregationSetup()
-        cut().getTimelineEventReactionAggregation(room, EventId("1")).first() shouldBe
+        cut.getTimelineEventReactionAggregation(room, EventId("1")).first() shouldBe
                 TimelineEventAggregation.Reaction(
                     mapOf(
                         "👍" to setOf(
@@ -163,18 +155,18 @@ class TimelineEventAggregationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getTimelineEventReactionAggregation » update reactions on change`() = testScope.runTest {
+    fun `getTimelineEventReactionAggregation » update reactions on change`() = runTest {
         getTimelineEventReactionAggregationSetup()
         val receivedValues = MutableStateFlow(0)
         val result = async {
-            cut().getTimelineEventReactionAggregation(room, EventId("1"))
+            cut.getTimelineEventReactionAggregation(room, EventId("1"))
                 .onEach { receivedValues.value++ }
                 .take(3).toList()
         }
 
         receivedValues.first { it == 1 }
 
-        with(roomTimelineStore()) {
+        with(roomTimelineStore) {
             addAll(
                 listOf(
                     reactionUser3Thumbs
@@ -249,7 +241,7 @@ class TimelineEventAggregationTest : TrixnityBaseTest() {
 
 
     private suspend fun getTimelineEventReplaceAggregationSetup() {
-        with(roomTimelineStore()) {
+        with(roomTimelineStore) {
             addAll(
                 listOf(
                     timelineEvent("1", 1),
@@ -262,7 +254,7 @@ class TimelineEventAggregationTest : TrixnityBaseTest() {
     }
 
     private suspend fun getTimelineEventReactionAggregationSetup() {
-        with(roomTimelineStore()) {
+        with(roomTimelineStore) {
             addAll(
                 listOf(
                     originalEvent,

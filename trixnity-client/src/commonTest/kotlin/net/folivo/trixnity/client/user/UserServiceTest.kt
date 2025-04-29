@@ -3,11 +3,8 @@ package net.folivo.trixnity.client.user
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.store.*
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.core.UserInfo
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.UserId
@@ -21,25 +18,18 @@ import net.folivo.trixnity.core.model.events.m.room.Membership.LEAVE
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class UserServiceTest : TrixnityBaseTest() {
+class UserServiceTest : TrixnityBaseTest2() {
 
     private val alice = UserId("alice", "server")
     private val me = UserId("me", "server")
     private val roomId = simpleRoom.roomId
 
     private val json = createMatrixEventJson()
-
-    private val testScope = TestScope()
-
-    private val api: MatrixClientServerApiClient
-
-    init {
-        val (newApi, _) = testScope.mockMatrixClientServerApiClient(json)
-        api = newApi
-    }
+    private val api = mockMatrixClientServerApiClient(json = json)
 
     private val eventByUser = TimelineEvent(
         event = MessageEvent(
@@ -100,38 +90,30 @@ class UserServiceTest : TrixnityBaseTest() {
         )
     )
 
-    private val roomUserStore = deferredLazy { testScope.getInMemoryRoomUserStore() }
-    private val globalAccountDataStore = deferredLazy { testScope.getInMemoryGlobalAccountDataStore() }
-    private val roomTimelineStore = deferredLazy { testScope.getInMemoryRoomTimelineStore() }
+    private val roomUserStore = getInMemoryRoomUserStore()
+    private val globalAccountDataStore = getInMemoryGlobalAccountDataStore()
+    private val roomTimelineStore = getInMemoryRoomTimelineStore()
+    private val roomStore = getInMemoryRoomStore { update(roomId) { Room(roomId, membership = JOIN) } }
 
-    private val roomStore = deferredLazy {
-        testScope.getInMemoryRoomStore().apply {
-            update(roomId) { Room(roomId, membership = JOIN) }
-        }
-    }
-    private val roomStateStore = deferredLazy {
-        testScope.getInMemoryRoomStateStore().apply {
-            save(getPowerLevelsEvent(PowerLevelsEventContent()))
-            save(getCreateEvent(UserId("creator", "server")))
-        }
+    private val roomStateStore = getInMemoryRoomStateStore {
+        save(getPowerLevelsEvent(PowerLevelsEventContent()))
+        save(getCreateEvent(UserId("creator", "server")))
     }
 
-    private val cut = deferredLazy {
-        UserServiceImpl(
-            roomStore = roomStore(),
-            roomUserStore = roomUserStore(),
-            roomStateStore = roomStateStore(),
-            roomTimelineStore = roomTimelineStore(),
-            globalAccountDataStore = globalAccountDataStore(),
-            loadMembersService = { _, _ -> },
-            presenceEventHandler = PresenceEventHandlerImpl(api),
-            userInfo = UserInfo(
-                me, "IAmADeviceId", signingPublicKey = Key.Ed25519Key(null, ""),
-                Key.Curve25519Key(null, "")
-            ),
-            mappings = DefaultEventContentSerializerMappings,
-        )
-    }
+    private val cut = UserServiceImpl(
+        roomStore = roomStore,
+        roomUserStore = roomUserStore,
+        roomStateStore = roomStateStore,
+        roomTimelineStore = roomTimelineStore,
+        globalAccountDataStore = globalAccountDataStore,
+        loadMembersService = { _, _ -> },
+        presenceEventHandler = PresenceEventHandlerImpl(api),
+        userInfo = UserInfo(
+            me, "IAmADeviceId", signingPublicKey = Key.Ed25519Key(null, ""),
+            Key.Curve25519Key(null, "")
+        ),
+        mappings = DefaultEventContentSerializerMappings,
+    )
 
     data class KickLevels(
         val kickLevel: Long,
@@ -195,8 +177,8 @@ class UserServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `getPowerLevel » the room contains a power_level event » return the value in the user_id list when I am in the user_id list`() =
-        testScope.runTest {
-            roomStateStore().save(getCreateEvent(me))
+        runTest {
+            roomStateStore.save(getCreateEvent(me))
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(
@@ -205,22 +187,22 @@ class UserServiceTest : TrixnityBaseTest() {
                     )
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().getPowerLevel(roomId, me).first { it != 0L } shouldBe 60L
+            roomStateStore.save(powerLevelsEvent)
+            cut.getPowerLevel(roomId, me).first { it != 0L } shouldBe 60L
         }
 
     @Test
     fun `getPowerLevel » the room contains a power_level event » return the usersDefault value when I am not in the user_id list`() =
-        testScope.runTest {
-            roomStateStore().save(getCreateEvent(me))
+        runTest {
+            roomStateStore.save(getCreateEvent(me))
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(alice to 50),
                     usersDefault = 40
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().getPowerLevel(roomId, me).first { it != 0L } shouldBe 40
+            roomStateStore.save(powerLevelsEvent)
+            cut.getPowerLevel(roomId, me).first { it != 0L } shouldBe 40
         }
 
     @Test
@@ -231,7 +213,7 @@ class UserServiceTest : TrixnityBaseTest() {
             kickLevel = 55,
             expect = false,
         ) {
-            roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
+            roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
         }
 
     @Test
@@ -323,7 +305,7 @@ class UserServiceTest : TrixnityBaseTest() {
             banLevel = 55,
             expect = false
         ) {
-            roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
+            roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
         }
 
     @Test
@@ -409,8 +391,8 @@ class UserServiceTest : TrixnityBaseTest() {
         )
 
     @Test
-    fun `canUnbanUser » return false when not member of room`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
+    fun `canUnbanUser » return false when not member of room`() = runTest {
+        roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
         val otherUserLevel = 60L
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
@@ -421,8 +403,8 @@ class UserServiceTest : TrixnityBaseTest() {
                 ban = 60L
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canUnbanUser(roomId, alice).first() shouldBe false
+        roomStateStore.save(powerLevelsEvent)
+        cut.canUnbanUser(roomId, alice).first() shouldBe false
     }
 
     @Test
@@ -621,7 +603,7 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = false,
         ) {
-            roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
+            roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
         }
 
     @Test
@@ -655,7 +637,7 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = false,
         ) {
-            roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
+            roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
         }
 
     @Test
@@ -665,7 +647,7 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = false,
         ) {
-            roomUserStore().update(alice, roomId) { aliceRoomUserBanned }
+            roomUserStore.update(alice, roomId) { aliceRoomUserBanned }
         }
 
     @Test
@@ -675,7 +657,7 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = false
         ) {
-            roomUserStore().update(alice, roomId) { aliceRoomUserBanned }
+            roomUserStore.update(alice, roomId) { aliceRoomUserBanned }
         }
 
     @Test
@@ -685,7 +667,7 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = false
         ) {
-            roomUserStore().update(alice, roomId) { aliceRoomUserBanned }
+            roomUserStore.update(alice, roomId) { aliceRoomUserBanned }
         }
 
     @Test
@@ -695,7 +677,7 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = true
         ) {
-            roomUserStore().update(alice, roomId) { aliceRoomUser }
+            roomUserStore.update(alice, roomId) { aliceRoomUser }
         }
 
     @Test
@@ -705,7 +687,7 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = true
         ) {
-            roomUserStore().update(alice, roomId) { aliceRoomUser }
+            roomUserStore.update(alice, roomId) { aliceRoomUser }
         }
 
     @Test
@@ -715,12 +697,12 @@ class UserServiceTest : TrixnityBaseTest() {
             inviteLevel = 55,
             expect = false
         ) {
-            roomUserStore().update(alice, roomId) { aliceRoomUser }
+            roomUserStore.update(alice, roomId) { aliceRoomUser }
         }
 
     @Test
-    fun `canSendEvent » return false when not member of room`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
+    fun `canSendEvent » return false when not member of room`() = runTest {
+        roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
                 users = mapOf(
@@ -730,12 +712,12 @@ class UserServiceTest : TrixnityBaseTest() {
                 events = mapOf(EventType(RoomMessageEventContent::class, "m.room.message") to 55),
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe false
+        roomStateStore.save(powerLevelsEvent)
+        cut.canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe false
     }
 
     @Test
-    fun `canSendEvent » be true when allowed to send`() = testScope.runTest {
+    fun `canSendEvent » be true when allowed to send`() = runTest {
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
                 users = mapOf(
@@ -745,12 +727,12 @@ class UserServiceTest : TrixnityBaseTest() {
                 events = mapOf(EventType(RoomMessageEventContent::class, "m.room.message") to 55),
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe true
+        roomStateStore.save(powerLevelsEvent)
+        cut.canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe true
     }
 
     @Test
-    fun `canSendEvent » be false when not allowed to send`() = testScope.runTest {
+    fun `canSendEvent » be false when not allowed to send`() = runTest {
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
                 users = mapOf(
@@ -760,12 +742,12 @@ class UserServiceTest : TrixnityBaseTest() {
                 events = mapOf(EventType(RoomMessageEventContent::class, "m.room.message") to 56),
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe false
+        roomStateStore.save(powerLevelsEvent)
+        cut.canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe false
     }
 
     @Test
-    fun `canSendEvent » use stateDefault`() = testScope.runTest {
+    fun `canSendEvent » use stateDefault`() = runTest {
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
                 users = mapOf(me to 50),
@@ -773,12 +755,12 @@ class UserServiceTest : TrixnityBaseTest() {
                 stateDefault = 55
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canSendEvent<NameEventContent>(roomId).first() shouldBe false
+        roomStateStore.save(powerLevelsEvent)
+        cut.canSendEvent<NameEventContent>(roomId).first() shouldBe false
     }
 
     @Test
-    fun `canSendEvent » use eventDefaults`() = testScope.runTest {
+    fun `canSendEvent » use eventDefaults`() = runTest {
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
                 users = mapOf(me to 50),
@@ -786,13 +768,13 @@ class UserServiceTest : TrixnityBaseTest() {
                 eventsDefault = 55
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe false
+        roomStateStore.save(powerLevelsEvent)
+        cut.canSendEvent<RoomMessageEventContent>(roomId).first() shouldBe false
     }
 
     @Test
-    fun `canSetPowerLevelToMax » return null when not member of room`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
+    fun `canSetPowerLevelToMax » return null when not member of room`() = runTest {
+        roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
                 users = mapOf(
@@ -803,13 +785,13 @@ class UserServiceTest : TrixnityBaseTest() {
                 stateDefault = 60L
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe null
+        roomStateStore.save(powerLevelsEvent)
+        cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe null
     }
 
     @Test
     fun `canSetPowerLevelToMax » eventsMap is not null » not allow to change the power level when events power_levels value gt own power level`() =
-        testScope.runTest {
+        runTest {
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(
@@ -820,13 +802,13 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateDefault = 60L
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe null
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe null
         }
 
     @Test
     fun `canSetPowerLevelToMax » eventsMap is not null » return own power level as max power level value when events power_levels value == own power level`() =
-        testScope.runTest {
+        runTest {
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(
@@ -837,13 +819,13 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateDefault = 60L
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe 55
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe 55
         }
 
     @Test
     fun `canSetPowerLevelToMax » eventsMap is null » not allow to change the power level when stateDefault value gt own power level`() =
-        testScope.runTest {
+        runTest {
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(
@@ -853,13 +835,13 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateDefault = 56
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe null
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe null
         }
 
     @Test
     fun `canSetPowerLevelToMax » eventsMap is null » return own power level as max power level value when stateDefault value == own power level`() =
-        testScope.runTest {
+        runTest {
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(
@@ -869,14 +851,14 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateDefault = 55
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe 55
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe 55
         }
 
 
     @Test
     fun `canSetPowerLevelToMax » oldUserPowerLevel gt ownPowerLevel » not allow to change the power level when otherUserId != me`() =
-        testScope.runTest {
+        runTest {
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(
@@ -887,28 +869,28 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateDefault = 55
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe null
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe null
         }
 
 
     @Test
     fun `canSetPowerLevelToMax » oldUserPowerLevel == ownPowerLevel » not allow to change the power level when otherUserId != me`() =
-        testScope.runTest {
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe null
+        runTest {
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe null
         }
 
     @Test
     fun `canSetPowerLevelToMax » oldUserPowerLevel == ownPowerLevel » return own power level as max power level value when otherUserId == me`() =
-        testScope.runTest {
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, me).first() shouldBe 55
+        runTest {
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, me).first() shouldBe 55
         }
 
     @Test
     fun `canSetPowerLevelToMax » oldUserPowerLevel == ownPowerLevel » return own power level as max power level value when all criteria are met`() =
-        testScope.runTest {
+        runTest {
             val powerLevelsEvent = getPowerLevelsEvent(
                 PowerLevelsEventContent(
                     users = mapOf(
@@ -919,15 +901,15 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateDefault = 52
                 )
             )
-            roomStateStore().save(powerLevelsEvent)
-            cut().canSetPowerLevelToMax(roomId, alice).first() shouldBe 55
+            roomStateStore.save(powerLevelsEvent)
+            cut.canSetPowerLevelToMax(roomId, alice).first() shouldBe 55
         }
 
 
     @Test
-    fun `canRedactEvent » return false when not member of room`() = testScope.runTest {
-        roomStore().update(roomId) { Room(roomId, membership = LEAVE) }
-        roomStateStore().save(
+    fun `canRedactEvent » return false when not member of room`() = runTest {
+        roomStore.update(roomId) { Room(roomId, membership = LEAVE) }
+        roomStateStore.save(
             StateEvent(
                 content = PowerLevelsEventContent(
                     users = mapOf(
@@ -942,14 +924,14 @@ class UserServiceTest : TrixnityBaseTest() {
                 stateKey = "",
             )
         )
-        roomTimelineStore().addAll(listOf(eventByOtherUser))
-        cut().canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId).firstOrNull() shouldBe false
+        roomTimelineStore.addAll(listOf(eventByOtherUser))
+        cut.canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId).firstOrNull() shouldBe false
     }
 
     @Test
     fun `canRedactEvent » return true if it is the event of the user and the user's power level is at least as high as the needed event redaction level`() =
-        testScope.runTest {
-            roomStateStore().save(
+        runTest {
+            roomStateStore.save(
                 StateEvent(
                     content = PowerLevelsEventContent(
                         users = mapOf(
@@ -966,14 +948,14 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateKey = "",
                 )
             )
-            roomTimelineStore().addAll(listOf(eventByUser))
-            cut().canRedactEvent(eventByUser.roomId, eventByUser.eventId).firstOrNull() shouldBe true
+            roomTimelineStore.addAll(listOf(eventByUser))
+            cut.canRedactEvent(eventByUser.roomId, eventByUser.eventId).firstOrNull() shouldBe true
         }
 
     @Test
     fun `canRedactEvent » return true if it is the event of another user but the user's power level is at least as high as the needed redaction power level`() =
-        testScope.runTest {
-            roomStateStore().save(
+        runTest {
+            roomStateStore.save(
                 StateEvent(
                     content = PowerLevelsEventContent(
                         users = mapOf(
@@ -988,14 +970,14 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateKey = "",
                 )
             )
-            roomTimelineStore().addAll(listOf(eventByOtherUser))
-            cut().canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId).firstOrNull() shouldBe true
+            roomTimelineStore.addAll(listOf(eventByOtherUser))
+            cut.canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId).firstOrNull() shouldBe true
         }
 
     @Test
     fun `canRedactEvent » return false if the user has no high enough power level for event redactions`() =
-        testScope.runTest {
-            roomStateStore().save(
+        runTest {
+            roomStateStore.save(
                 StateEvent(
                     content = PowerLevelsEventContent(
                         users = mapOf(
@@ -1012,14 +994,14 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateKey = "",
                 )
             )
-            roomTimelineStore().addAll(listOf(eventByUser))
-            cut().canRedactEvent(eventByUser.roomId, eventByUser.eventId).firstOrNull() shouldBe false
+            roomTimelineStore.addAll(listOf(eventByUser))
+            cut.canRedactEvent(eventByUser.roomId, eventByUser.eventId).firstOrNull() shouldBe false
         }
 
     @Test
     fun `canRedactEvent » return false if the user has no high enough power level for redactions of events of other users`() =
-        testScope.runTest {
-            roomStateStore().save(
+        runTest {
+            roomStateStore.save(
                 StateEvent(
                     content = PowerLevelsEventContent(
                         users = mapOf(
@@ -1034,13 +1016,13 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateKey = "",
                 )
             )
-            roomTimelineStore().addAll(listOf(eventByOtherUser))
-            cut().canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId).firstOrNull() shouldBe false
+            roomTimelineStore.addAll(listOf(eventByOtherUser))
+            cut.canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId).firstOrNull() shouldBe false
         }
 
     @Test
-    fun `canRedactEvent » not allow to redact an already redacted event`() = testScope.runTest {
-        roomStateStore().save(
+    fun `canRedactEvent » not allow to redact an already redacted event`() = runTest {
+        roomStateStore.save(
             StateEvent(
                 content = PowerLevelsEventContent(
                     users = mapOf(
@@ -1067,14 +1049,14 @@ class UserServiceTest : TrixnityBaseTest() {
             nextEventId = null,
             gap = null,
         )
-        roomTimelineStore().addAll(listOf(event))
-        cut().canRedactEvent(event.roomId, event.eventId).firstOrNull() shouldBe false
+        roomTimelineStore.addAll(listOf(event))
+        cut.canRedactEvent(event.roomId, event.eventId).firstOrNull() shouldBe false
     }
 
     @Test
     fun `canRedactEvent » react to changes in the power levels » react to changes in the user's power levels`() =
-        testScope.runTest {
-            roomStateStore().save(
+        runTest {
+            roomStateStore.save(
                 StateEvent(
                     content = PowerLevelsEventContent(
                         users = mapOf(
@@ -1089,10 +1071,10 @@ class UserServiceTest : TrixnityBaseTest() {
                     stateKey = "",
                 )
             )
-            roomTimelineStore().addAll(listOf(eventByOtherUser))
-            val resultFlow = cut().canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId)
+            roomTimelineStore.addAll(listOf(eventByOtherUser))
+            val resultFlow = cut.canRedactEvent(eventByOtherUser.roomId, eventByOtherUser.eventId)
             resultFlow.first() shouldBe true
-            roomStateStore().save(
+            roomStateStore.save(
                 StateEvent(
                     content = PowerLevelsEventContent(
                         users = mapOf(
@@ -1116,7 +1098,7 @@ class UserServiceTest : TrixnityBaseTest() {
         kickLevel: Long = PowerLevelsEventContent.KICK_DEFAULT,
         expect: Boolean,
         setup: suspend () -> Unit = {},
-    ) = testScope.runTest {
+    ) = runTest {
         setup()
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
@@ -1126,8 +1108,8 @@ class UserServiceTest : TrixnityBaseTest() {
                 ), kick = kickLevel
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canKickUser(roomId, alice).first() shouldBe expect
+        roomStateStore.save(powerLevelsEvent)
+        cut.canKickUser(roomId, alice).first() shouldBe expect
     }
 
     private fun canBanAlice(
@@ -1136,7 +1118,7 @@ class UserServiceTest : TrixnityBaseTest() {
         banLevel: Long = PowerLevelsEventContent.BAN_DEFAULT,
         expect: Boolean,
         setup: suspend () -> Unit = {},
-    ) = testScope.runTest {
+    ) = runTest {
         setup()
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
@@ -1146,8 +1128,8 @@ class UserServiceTest : TrixnityBaseTest() {
                 ), ban = banLevel
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canBanUser(roomId, alice).first() shouldBe expect
+        roomStateStore.save(powerLevelsEvent)
+        cut.canBanUser(roomId, alice).first() shouldBe expect
     }
 
     private fun canInvite(
@@ -1155,7 +1137,7 @@ class UserServiceTest : TrixnityBaseTest() {
         inviteLevel: Long = PowerLevelsEventContent.INVITE_DEFAULT,
         expect: Boolean,
         setup: suspend () -> Unit = {},
-    ) = testScope.runTest {
+    ) = runTest {
         setup()
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
@@ -1164,8 +1146,8 @@ class UserServiceTest : TrixnityBaseTest() {
                 ), invite = inviteLevel
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canInvite(roomId).first() shouldBe expect
+        roomStateStore.save(powerLevelsEvent)
+        cut.canInvite(roomId).first() shouldBe expect
     }
 
     private fun canInviteUser(
@@ -1173,7 +1155,7 @@ class UserServiceTest : TrixnityBaseTest() {
         inviteLevel: Long = PowerLevelsEventContent.INVITE_DEFAULT,
         expect: Boolean,
         setup: suspend () -> Unit = {}
-    ) = testScope.runTest {
+    ) = runTest {
         setup()
         val powerLevelsEvent = getPowerLevelsEvent(
             PowerLevelsEventContent(
@@ -1182,14 +1164,14 @@ class UserServiceTest : TrixnityBaseTest() {
                 ), invite = inviteLevel
             )
         )
-        roomStateStore().save(powerLevelsEvent)
-        cut().canInviteUser(roomId, alice).first() shouldBe expect
+        roomStateStore.save(powerLevelsEvent)
+        cut.canInviteUser(roomId, alice).first() shouldBe expect
     }
 
     private fun KickLevels.canUnbanAlice(
         aliceLevel: Long,
         expect: Boolean
-    ) = testScope.runTest {
+    ) = runTest {
         val powerLevelsEvent =
             getPowerLevelsEvent(
                 PowerLevelsEventContent(
@@ -1201,8 +1183,8 @@ class UserServiceTest : TrixnityBaseTest() {
                 )
             )
 
-        roomStateStore().save(powerLevelsEvent)
-        cut().canUnbanUser(roomId, alice).first() shouldBe expect
+        roomStateStore.save(powerLevelsEvent)
+        cut.canUnbanUser(roomId, alice).first() shouldBe expect
     }
 
     private fun getCreateEvent(creator: UserId) = StateEvent(

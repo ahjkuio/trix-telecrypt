@@ -11,7 +11,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
-import kotlinx.datetime.Clock
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.OlmDecrypterMock
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel
@@ -30,9 +29,11 @@ import net.folivo.trixnity.core.model.events.m.KeyRequestAction
 import net.folivo.trixnity.core.model.events.m.RoomKeyRequestEventContent
 import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventContent.OlmEncryptedToDeviceEventContent
 import net.folivo.trixnity.core.model.keys.*
-import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.olm.OlmInboundGroupSession
 import net.folivo.trixnity.olm.OlmOutboundGroupSession
 import net.folivo.trixnity.olm.freeAfter
@@ -43,10 +44,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
-
-    private val clock = testScope.TestClock()
-
+class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest2() {
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
     private val aliceDevice = "ALICEDEVICE"
@@ -56,9 +54,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     private val senderSigningKey = Key.Ed25519Key(null, "senderSigning")
     private val forwardingSenderKey = Key.Curve25519Key(null, "forwardingSenderKey")
 
-    private val accountStore = getInMemoryAccountStore().apply {
-        scheduleSetup { updateAccount { it?.copy(olmPickleKey = "") } }
-    }
+    private val accountStore = getInMemoryAccountStore { updateAccount { it?.copy(olmPickleKey = "") } }
     private val olmCryptoStore = getInMemoryOlmStore()
     private val keyStore = getInMemoryKeyStore()
 
@@ -73,7 +69,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
         keyStore,
         olmCryptoStore,
         CurrentSyncState(MutableStateFlow(SyncState.RUNNING)),
-        testScope.TestClock(),
+        testScope.testClock,
     )
 
     private val encryptedEvent = ToDeviceEvent(
@@ -90,7 +86,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
 
 
     @Test
-    fun `save new room key`() = runTestWithSetup {
+    fun `save new room key`() = runTest {
         clearOutdatedKeys { keyStore }
         setDeviceKeys(true)
         val forwardedRoomKeyEvent = forwardedRoomKeyEvent()
@@ -119,7 +115,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `save new room key and cancel other requests`() = runTestWithSetup {
+    fun `save new room key and cancel other requests`() = runTest {
         clearOutdatedKeys { keyStore }
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         apiConfig.endpoints {
@@ -165,7 +161,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `ignore room key with lesser index`() = runTestWithSetup {
+    fun `ignore room key with lesser index`() = runTest {
         clearOutdatedKeys { keyStore }
         setDeviceKeys(true)
         val forwardedRoomKeyEvent = forwardedRoomKeyEvent()
@@ -196,7 +192,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `ignore when session key cannot be imported`() = runTestWithSetup {
+    fun `ignore when session key cannot be imported`() = runTest {
         clearOutdatedKeys { keyStore }
         setDeviceKeys(true)
         cut.handleOutgoingKeyRequestAnswer(
@@ -212,7 +208,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `ignore when sender device id cannot be found`() = runTestWithSetup {
+    fun `ignore when sender device id cannot be found`() = runTest {
         clearOutdatedKeys { keyStore }
         cut.handleOutgoingKeyRequestAnswer(
             DecryptedOlmEventContainer(
@@ -227,7 +223,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `ignore when sender is not trusted`() = runTestWithSetup {
+    fun `ignore when sender is not trusted`() = runTest {
         clearOutdatedKeys { keyStore }
         setDeviceKeys(false)
         cut.handleOutgoingKeyRequestAnswer(
@@ -244,7 +240,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
 
 
     @Test
-    fun `cancelOldOutgoingKeyRequests » only remove old requests and send cancel`() = runTestWithSetup {
+    fun `cancelOldOutgoingKeyRequests » only remove old requests and send cancel`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(
                 SendToDevice("m.room_key_request", "*"),
@@ -258,7 +254,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
                 "OWN_ALICE_DEVICE",
                 "requestId1",
                 null // not relevant for the test
-            ), setOf(), clock.now()
+            ), setOf(), testClock.now()
         )
         val request2 = StoredRoomKeyRequest(
             RoomKeyRequestEventContent(
@@ -270,7 +266,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
                     sessionId,
                     EncryptionAlgorithm.Megolm,
                 )
-            ), setOf(aliceDevice), (clock.now() - 1.days - 1.seconds)
+            ), setOf(aliceDevice), (testClock.now() - 1.days - 1.seconds)
         )
         keyStore.addRoomKeyRequest(request1)
         keyStore.addRoomKeyRequest(request2)
@@ -289,13 +285,13 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `requestRoomKeys » send requests to verified devices`() = runTestWithSetup {
+    fun `requestRoomKeys » send requests to verified devices`() = runTest {
         requestRoomKeysSetup()
         val result = async { cut.requestRoomKeys(room, sessionId) }
         val storedRequest =
             keyStore.getAllRoomKeyRequestsFlow().first { it.isNotEmpty() }.firstOrNull().shouldNotBeNull()
         storedRequest.receiverDeviceIds shouldBe setOf(aliceDevice2)
-        storedRequest.createdAt.shouldBeLessThanOrEqualTo(clock.now())
+        storedRequest.createdAt.shouldBeLessThanOrEqualTo(testClock.now())
 
         fun assertRequest(content: RoomKeyRequestEventContent) =
             assertSoftly(content) {
@@ -323,7 +319,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `requestRoomKeys » ignore when there is no verified device to send request to`() = runTestWithSetup {
+    fun `requestRoomKeys » ignore when there is no verified device to send request to`() = runTest {
         requestRoomKeysSetup()
         keyStore.updateDeviceKeys(alice) { null }
         cut.requestRoomKeys(room, sessionId)
@@ -332,7 +328,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `requestRoomKeys » not create new request when there is already one`() = runTestWithSetup {
+    fun `requestRoomKeys » not create new request when there is already one`() = runTest {
         requestRoomKeysSetup()
         setRequest(setOf(aliceDevice))
         val result = async { cut.requestRoomKeys(room, sessionId) }
@@ -390,7 +386,8 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
     private suspend fun sessionKey() = sessionKeys(0).first()
     private suspend fun pickleToInbound(sessionKey: String) =
         freeAfter(OlmInboundGroupSession.import(sessionKey)) { it.pickle("") }
-    private suspend fun setRequest(receiverDeviceIds: Set<String>) {
+
+    private suspend fun TestScope.setRequest(receiverDeviceIds: Set<String>) {
         keyStore.addRoomKeyRequest(
             StoredRoomKeyRequest(
                 RoomKeyRequestEventContent(
@@ -402,7 +399,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : BaseTest() {
                         sessionId,
                         EncryptionAlgorithm.Megolm,
                     )
-                ), receiverDeviceIds, clock.now()
+                ), receiverDeviceIds, testClock.now()
             )
         )
         keyStore.getAllRoomKeyRequestsFlow().first { it.size == 1 }

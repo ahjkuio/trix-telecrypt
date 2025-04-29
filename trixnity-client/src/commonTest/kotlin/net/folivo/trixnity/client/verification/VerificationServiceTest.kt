@@ -11,9 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.*
@@ -23,7 +21,6 @@ import net.folivo.trixnity.client.verification.ActiveVerificationState.TheirRequ
 import net.folivo.trixnity.client.verification.SelfVerificationMethod.*
 import net.folivo.trixnity.client.verification.VerificationService.SelfVerificationMethods
 import net.folivo.trixnity.client.verification.VerificationService.SelfVerificationMethods.PreconditionsNotMet.Reason
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClientImpl
 import net.folivo.trixnity.clientserverapi.client.SyncBatchTokenStore
 import net.folivo.trixnity.clientserverapi.client.SyncState
 import net.folivo.trixnity.clientserverapi.client.startOnce
@@ -54,10 +51,11 @@ import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventConte
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Curve25519Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
-import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.olm.OlmLibraryException
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -67,7 +65,11 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class VerificationServiceTest : TrixnityBaseTest() {
+class VerificationServiceTest : TrixnityBaseTest2() {
+
+    init {
+        testScope.testScheduler.advanceTimeBy(10.days)
+    }
 
     private val aliceUserId = UserId("alice", "server")
     private val aliceDeviceId = "AAAAAA"
@@ -76,7 +78,6 @@ class VerificationServiceTest : TrixnityBaseTest() {
     private val eventId = EventId("$1event")
     private val roomId = RoomId("room", "server")
 
-    private val json = createMatrixEventJson()
     private val currentSyncState = MutableStateFlow(SyncState.STOPPED)
     private val olmDecrypterMock = OlmDecrypterMock()
     private val olmEncryptionServiceMock = OlmEncryptionServiceMock()
@@ -86,26 +87,33 @@ class VerificationServiceTest : TrixnityBaseTest() {
     private val keyTrustServiceMock = KeyTrustServiceMock()
     private val keySecretServiceMock = KeySecretServiceMock()
 
-    private val testScope = TestScope()
+    private val keyStore = getInMemoryKeyStore()
+    private val globalAccountDataStore = getInMemoryGlobalAccountDataStore()
 
-    private val keyStore = deferredLazy { testScope.getInMemoryKeyStore() }
-    private val globalAccountDataStore = deferredLazy { testScope.getInMemoryGlobalAccountDataStore() }
-
-    private val apiConfig: PortableMockEngineConfig
-    private val api: MatrixClientServerApiClientImpl
-
-    init {
-        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient(
-            json = json,
-            syncBatchTokenStore = syncBatchTokenStore,
-        )
-
-        apiConfig = newApiConfig
-        api = newApi
+    private val apiConfig = PortableMockEngineConfig()
+    private val api = mockMatrixClientServerApiClient(
+        config = apiConfig,
+        syncBatchTokenStore = syncBatchTokenStore
+    )
+    private val cut = VerificationServiceImpl(
+        userInfo = UserInfo(aliceUserId, aliceDeviceId, Key.Ed25519Key(null, ""), Curve25519Key(null, "")),
+        api = api,
+        keyStore = keyStore,
+        globalAccountDataStore = globalAccountDataStore,
+        olmDecrypter = olmDecrypterMock,
+        olmEncryptionService = olmEncryptionServiceMock,
+        roomService = roomServiceMock,
+        keyService = keyServiceMock,
+        keyTrustService = keyTrustServiceMock,
+        keySecretService = keySecretServiceMock,
+        currentSyncState = CurrentSyncState(currentSyncState),
+        clock = testScope.testClock,
+    ).apply {
+        startInCoroutineScope(testScope.backgroundScope)
     }
 
     @Test
-    fun `init » handleVerificationRequestEvents » ignore request that is timed out`() = runTestWithCut { cut ->
+    fun `init » handleVerificationRequestEvents » ignore request that is timed out`() = runTest {
         val request = VerificationRequestToDeviceEventContent(bobDeviceId, setOf(Sas), 1111, "transaction1")
         apiConfig.endpoints {
             matrixJsonEndpoint(Sync()) {
@@ -122,7 +130,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `init » handleVerificationRequestEvents » add device verification`() = runTestWithCut { cut ->
+    fun `init » handleVerificationRequestEvents » add device verification`() = runTest {
         val request = VerificationRequestToDeviceEventContent(
             bobDeviceId,
             setOf(Sas),
@@ -144,7 +152,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `init » handleVerificationRequestEvents » cancel second verification request`() = runTestWithCut { cut ->
+    fun `init » handleVerificationRequestEvents » cancel second verification request`() = runTest {
         val request1 = VerificationRequestToDeviceEventContent(
             bobDeviceId,
             setOf(Sas),
@@ -188,7 +196,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » ignore request that is timed out`() = runTestWithCut { cut ->
+    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » ignore request that is timed out`() = runTest {
         val request = VerificationRequestToDeviceEventContent(bobDeviceId, setOf(Sas), 1111, "transaction1")
         olmDecrypterMock.eventSubscribers.first().first()(
             DecryptedOlmEventContainer(
@@ -200,7 +208,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » add device verification`() = runTestWithCut { cut ->
+    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » add device verification`() = runTest {
         val request = VerificationRequestToDeviceEventContent(
             bobDeviceId,
             setOf(Sas),
@@ -219,7 +227,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » cancel second device verification`() = runTestWithCut { cut ->
+    fun `init » handleOlmDecryptedDeviceVerificationRequestEvents » cancel second device verification`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(SendToDevice("m.key.verification.cancel", "*")) {
             }
@@ -267,7 +275,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `init » startLifecycleOfActiveVerifications » start all lifecycles of device verifications`() = runTestWithCut { cut ->
+    fun `init » startLifecycleOfActiveVerifications » start all lifecycles of device verifications`() = runTest {
         val request = VerificationRequestToDeviceEventContent(
             bobDeviceId,
             setOf(Sas),
@@ -308,7 +316,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `init » startLifecycleOfActiveVerifications » start all lifecycles of user verifications`() = runTestWithCut { cut ->
+    fun `init » startLifecycleOfActiveVerifications » start all lifecycles of user verifications`() = runTest {
         val nextEventId = EventId("$1nextEventId")
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -360,7 +368,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
 
 
     @Test
-    fun `createDeviceVerificationRequest » send request to device and save locally`() = runTestWithCut { cut ->
+    fun `createDeviceVerificationRequest » send request to device and save locally`() = runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -382,39 +390,38 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `createUserVerificationRequest » no direct room with user exists » create room and send request into it`() = runTestWithCut { cut ->
-        var createRoomCalled = false
-        apiConfig.endpoints {
-            matrixJsonEndpoint(CreateRoom()) {
-                createRoomCalled = true
-                it.invite shouldBe setOf(bobUserId)
-                it.isDirect shouldBe true
-                CreateRoom.Response(roomId)
+    fun `createUserVerificationRequest » no direct room with user exists » create room and send request into it`() =
+        runTest {
+            var createRoomCalled = false
+            apiConfig.endpoints {
+                matrixJsonEndpoint(CreateRoom()) {
+                    createRoomCalled = true
+                    it.invite shouldBe setOf(bobUserId)
+                    it.isDirect shouldBe true
+                    CreateRoom.Response(roomId)
+                }
             }
-        }
-        val result = async { cut.createUserVerificationRequest(bobUserId).getOrThrow() }
-        val message = roomServiceMock.sentMessages.first { it.isNotEmpty() }.first().second
-        roomServiceMock.outbox.value =
-            listOf(
-                flowOf(
-                    RoomOutboxMessage(
-                        transactionId = "1",
-                        roomId = roomId,
-                        content = message,
-                        eventId = EventId("bla"),
-                        createdAt = Instant.fromEpochMilliseconds(currentTime),
+            val result = async { cut.createUserVerificationRequest(bobUserId).getOrThrow() }
+            val message = roomServiceMock.sentMessages.first { it.isNotEmpty() }.first().second
+            roomServiceMock.outbox.value =
+                listOf(
+                    flowOf(
+                        RoomOutboxMessage(
+                            transactionId = "1",
+                            roomId = roomId,
+                            content = message,
+                            eventId = EventId("bla"),
+                            createdAt = Instant.fromEpochMilliseconds(currentTime),
+                        )
                     )
                 )
-            )
 
-        result.await()
-        createRoomCalled shouldBe true
-    }
+            result.await()
+            createRoomCalled shouldBe true
+        }
 
     @Test
-    fun `createUserVerificationRequest » direct room with user exists » send request to existing room`() = runTestWithCut { cut ->
-        val globalAccountDataStore = globalAccountDataStore.await()
-        
+    fun `createUserVerificationRequest » direct room with user exists » send request to existing room`() = runTest {
         globalAccountDataStore.save(
             GlobalAccountDataEvent(DirectEventContent(mapOf(bobUserId to setOf(roomId))))
         )
@@ -436,86 +443,91 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `return PreconditionsNotMet when initial sync is still running`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
-        currentSyncState.value = SyncState.INITIAL_SYNC
-        keyStore.updateDeviceKeys(aliceUserId) {
-            mapOf(
-                aliceDeviceId to StoredDeviceKeys(
-                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                    KeySignatureTrustLevel.NotCrossSigned
+    fun `return PreconditionsNotMet when initial sync is still running`() =
+        runTest(setup = { getSelfVerificationMethodsSetup() }) {
+            currentSyncState.value = SyncState.INITIAL_SYNC
+            keyStore.updateDeviceKeys(aliceUserId) {
+                mapOf(
+                    aliceDeviceId to StoredDeviceKeys(
+                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                        KeySignatureTrustLevel.NotCrossSigned
+                    )
                 )
-            )
+            }
+            keyStore.updateCrossSigningKeys(aliceUserId) {
+                setOf()
+            }
+            val result = cut.getSelfVerificationMethods()
+            result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.SyncNotRunning))
         }
-        keyStore.updateCrossSigningKeys(aliceUserId) {
-            setOf()
-        }
-        val result = cut.getSelfVerificationMethods()
-        result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.SyncNotRunning))
-    }
 
     @Test
-    fun `return PreconditionsNotMet when device keys not fetched yet`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
-        keyStore.updateCrossSigningKeys(aliceUserId) {
-            setOf()
+    fun `return PreconditionsNotMet when device keys not fetched yet`() =
+        runTest(setup = { getSelfVerificationMethodsSetup() }) {
+            keyStore.updateCrossSigningKeys(aliceUserId) {
+                setOf()
+            }
+            val result = cut.getSelfVerificationMethods()
+            result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.DeviceKeysNotFetchedYet))
         }
-        val result = cut.getSelfVerificationMethods()
-        result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.DeviceKeysNotFetchedYet))
-    }
 
     @Test
-    fun `return PreconditionsNotMet when cross signing keys not fetched yet`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
-        keyStore.updateDeviceKeys(aliceUserId) {
-            mapOf(
-                aliceDeviceId to StoredDeviceKeys(
-                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                    KeySignatureTrustLevel.NotCrossSigned
+    fun `return PreconditionsNotMet when cross signing keys not fetched yet`() =
+        runTest(setup = { getSelfVerificationMethodsSetup() }) {
+            keyStore.updateDeviceKeys(aliceUserId) {
+                mapOf(
+                    aliceDeviceId to StoredDeviceKeys(
+                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                        KeySignatureTrustLevel.NotCrossSigned
+                    )
                 )
-            )
+            }
+            val result = cut.getSelfVerificationMethods()
+            result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.CrossSigningKeysNotFetchedYet))
         }
-        val result = cut.getSelfVerificationMethods()
-        result.first() shouldBe SelfVerificationMethods.PreconditionsNotMet(setOf(Reason.CrossSigningKeysNotFetchedYet))
-    }
 
     @Test
-    fun `return NoCrossSigningEnabled when cross signing keys are fetched but empty`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
-        keyStore.updateDeviceKeys(aliceUserId) {
-            mapOf(
-                aliceDeviceId to StoredDeviceKeys(
-                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                    KeySignatureTrustLevel.NotCrossSigned
+    fun `return NoCrossSigningEnabled when cross signing keys are fetched but empty`() =
+        runTest(setup = { getSelfVerificationMethodsSetup() }) {
+            keyStore.updateDeviceKeys(aliceUserId) {
+                mapOf(
+                    aliceDeviceId to StoredDeviceKeys(
+                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                        KeySignatureTrustLevel.NotCrossSigned
+                    )
                 )
-            )
+            }
+            keyStore.updateCrossSigningKeys(aliceUserId) {
+                setOf()
+            }
+            val result = cut.getSelfVerificationMethods()
+            result.first() shouldBe SelfVerificationMethods.NoCrossSigningEnabled
         }
-        keyStore.updateCrossSigningKeys(aliceUserId) {
-            setOf()
-        }
-        val result = cut.getSelfVerificationMethods()
-        result.first() shouldBe SelfVerificationMethods.NoCrossSigningEnabled
-    }
 
     @Test
-    fun `return AlreadyCrossSigned when already cross signed`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
-        keyStore.updateDeviceKeys(aliceUserId) {
-            mapOf(
-                aliceDeviceId to StoredDeviceKeys(
-                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                    KeySignatureTrustLevel.CrossSigned(true)
+    fun `return AlreadyCrossSigned when already cross signed`() =
+        runTest(setup = { getSelfVerificationMethodsSetup() }) {
+            keyStore.updateDeviceKeys(aliceUserId) {
+                mapOf(
+                    aliceDeviceId to StoredDeviceKeys(
+                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                        KeySignatureTrustLevel.CrossSigned(true)
+                    )
                 )
-            )
-        }
-        keyStore.updateCrossSigningKeys(aliceUserId) {
-            setOf(
-                StoredCrossSigningKeys(
-                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                    KeySignatureTrustLevel.Valid(true)
+            }
+            keyStore.updateCrossSigningKeys(aliceUserId) {
+                setOf(
+                    StoredCrossSigningKeys(
+                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                        KeySignatureTrustLevel.Valid(true)
+                    )
                 )
-            )
+            }
+            cut.getSelfVerificationMethods().first() shouldBe SelfVerificationMethods.AlreadyCrossSigned
         }
-        cut.getSelfVerificationMethods().first() shouldBe SelfVerificationMethods.AlreadyCrossSigned
-    }
 
     @Test
-    fun `add CrossSignedDeviceVerification`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
+    fun `add CrossSignedDeviceVerification`() = runTest(setup = { getSelfVerificationMethodsSetup() }) {
         apiConfig.endpoints {
             matrixJsonEndpoint(SendToDevice("m.key.verification.request", "*")) {
             }
@@ -553,30 +565,31 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `don't add CrossSignedDeviceVerification when there are no cross signed devices`() = runGetSelfVerificationMethodsTest { _, keyStore, cut ->
-        keyStore.updateCrossSigningKeys(aliceUserId) {
-            setOf(
-                StoredCrossSigningKeys(
-                    Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
-                    KeySignatureTrustLevel.Valid(true)
+    fun `don't add CrossSignedDeviceVerification when there are no cross signed devices`() =
+        runTest(setup = { getSelfVerificationMethodsSetup() }) {
+            keyStore.updateCrossSigningKeys(aliceUserId) {
+                setOf(
+                    StoredCrossSigningKeys(
+                        Signed(CrossSigningKeys(aliceUserId, setOf(), keysOf()), null),
+                        KeySignatureTrustLevel.Valid(true)
+                    )
                 )
-            )
-        }
-        keyStore.updateDeviceKeys(aliceUserId) {
-            mapOf(
-                aliceDeviceId to StoredDeviceKeys(
-                    Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
-                    KeySignatureTrustLevel.NotCrossSigned
+            }
+            keyStore.updateDeviceKeys(aliceUserId) {
+                mapOf(
+                    aliceDeviceId to StoredDeviceKeys(
+                        Signed(DeviceKeys(aliceUserId, aliceDeviceId, setOf(), keysOf()), null),
+                        KeySignatureTrustLevel.NotCrossSigned
+                    )
                 )
-            )
+            }
+            cut.getSelfVerificationMethods().first()
+                .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>()
+                .methods.size shouldBe 0
         }
-        cut.getSelfVerificationMethods().first()
-            .shouldBeInstanceOf<SelfVerificationMethods.CrossSigningEnabled>()
-            .methods.size shouldBe 0
-    }
 
     @Test
-    fun `add AesHmacSha2RecoveryKeyWithPbkdf2Passphrase`() = runGetSelfVerificationMethodsTest { globalAccountDataStore, keyStore, cut ->
+    fun `add AesHmacSha2RecoveryKeyWithPbkdf2Passphrase`() = runTest(setup = { getSelfVerificationMethodsSetup() }) {
         val defaultKey = SecretKeyEventContent.AesHmacSha2Key(
             name = "default key",
             passphrase = null,
@@ -606,7 +619,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `add AesHmacSha2RecoveryKey`() = runGetSelfVerificationMethodsTest { globalAccountDataStore, keyStore, cut ->
+    fun `add AesHmacSha2RecoveryKey`() = runTest(setup = { getSelfVerificationMethodsSetup() }) {
         val defaultKey = SecretKeyEventContent.AesHmacSha2Key(
             name = "default key",
             passphrase = SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2("salt", 10_000),
@@ -638,12 +651,16 @@ class VerificationServiceTest : TrixnityBaseTest() {
 
     // TODO enable this on Js
     @Test
-    fun `honor data class equality`() = runGetSelfVerificationMethodsTest { globalAccountDataStore, keyStore, cut ->
+    fun `honor data class equality`() = runTest(setup = { getSelfVerificationMethodsSetup() }) {
         globalAccountDataStore.save(GlobalAccountDataEvent(DefaultSecretKeyEventContent("KEY")))
-        globalAccountDataStore.save(GlobalAccountDataEvent(SecretKeyEventContent.AesHmacSha2Key(
-            name = "default key",
-            passphrase = SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2("salt", 10_000),
-        ), "KEY"))
+        globalAccountDataStore.save(
+            GlobalAccountDataEvent(
+                SecretKeyEventContent.AesHmacSha2Key(
+                    name = "default key",
+                    passphrase = SecretKeyEventContent.AesHmacSha2Key.SecretStorageKeyPassphrase.Pbkdf2("salt", 10_000),
+                ), "KEY"
+            )
+        )
 
         keyStore.updateCrossSigningKeys(aliceUserId) {
             setOf(
@@ -676,7 +693,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getActiveUserVerification » skip timed out verifications`() = runTestWithCut { cut ->
+    fun `getActiveUserVerification » skip timed out verifications`() = runTest {
         val timelineEvent = TimelineEvent(
             event = MessageEvent(
                 VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
@@ -695,7 +712,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getActiveUserVerification » return cached verification`() = runTestWithCut { cut ->
+    fun `getActiveUserVerification » return cached verification`() = runTest {
         val timelineEvent = TimelineEvent(
             event = MessageEvent(
                 VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
@@ -716,7 +733,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getActiveUserVerification » create verification from event`() = runTestWithCut { cut ->
+    fun `getActiveUserVerification » create verification from event`() = runTest {
         val timelineEvent = TimelineEvent(
             event = MessageEvent(
                 VerificationRequest(bobDeviceId, aliceUserId, setOf(Sas)),
@@ -737,7 +754,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getActiveUserVerification » not create verification from own request event`() = runTestWithCut { cut ->
+    fun `getActiveUserVerification » not create verification from own request event`() = runTest {
         val timelineEvent = TimelineEvent(
             event = MessageEvent(
                 VerificationRequest(aliceDeviceId, bobUserId, setOf(Sas)),
@@ -754,38 +771,8 @@ class VerificationServiceTest : TrixnityBaseTest() {
         cut.getActiveUserVerification(timelineEvent.roomId, timelineEvent.eventId) shouldBe null
     }
 
-
-    private suspend fun createCut() =
-        VerificationServiceImpl(
-            userInfo = UserInfo(aliceUserId, aliceDeviceId, Key.Ed25519Key(null, ""), Curve25519Key(null, "")),
-            api = api,
-            keyStore = keyStore.await(),
-            globalAccountDataStore = globalAccountDataStore.await(),
-            olmDecrypter = olmDecrypterMock,
-            olmEncryptionService = olmEncryptionServiceMock,
-            roomService = roomServiceMock,
-            keyService = keyServiceMock,
-            keyTrustService = keyTrustServiceMock,
-            keySecretService = keySecretServiceMock,
-            currentSyncState = CurrentSyncState(currentSyncState),
-            clock = testScope.TestClock(),
-        ).apply {
-            startInCoroutineScope(testScope.backgroundScope)
-        }
-
-    private fun runTestWithCut(block: suspend TestScope.(cut: VerificationServiceImpl) -> Unit) = testScope.runTest {
-        delay(10.days) // advance time so that we can create timed out requests
-        block(createCut())
-    }
-
-
-    private fun runGetSelfVerificationMethodsTest(
-        block: suspend TestScope.(globalAccountDataStore: GlobalAccountDataStore, keyStore: KeyStore, cut: VerificationServiceImpl) -> Unit
-    ) = runTestWithCut { cut ->
-        val keyStore = keyStore.await()
-        val globalAccountDataStore = globalAccountDataStore.await()
+    private fun getSelfVerificationMethodsSetup() {
         clearOutdatedKeys { keyStore }
         currentSyncState.value = SyncState.RUNNING
-        block(globalAccountDataStore, keyStore, cut)
     }
 }

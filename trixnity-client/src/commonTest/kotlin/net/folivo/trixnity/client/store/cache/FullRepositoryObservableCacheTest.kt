@@ -4,23 +4,20 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.flatten
 import net.folivo.trixnity.client.store.repository.InMemoryFullRepository
 import net.folivo.trixnity.client.store.repository.NoOpRepositoryTransactionManager
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class FullRepositoryObservableCacheTest : TrixnityBaseTest() {
+class FullRepositoryObservableCacheTest : TrixnityBaseTest2() {
     data class Entry(
         val key: String,
         val value: String,
     )
-    
-    private val testScope = TestScope()
-    
+
     private val repository = object : InMemoryFullRepository<String, Entry>() {
         override fun serializeKey(key: String): String = key
     }
@@ -28,18 +25,19 @@ class FullRepositoryObservableCacheTest : TrixnityBaseTest() {
         repository,
         NoOpRepositoryTransactionManager,
         testScope.backgroundScope,
-        testScope.TestClock(),
+        testScope.testClock,
     ) { it.key }
-    
+
     @Test
-    fun `readAll » read all values`() = testScope.runTest {
+    fun `readAll » read all values`() = runTest {
         repository.save("key1", Entry("key1", "old1"))
         repository.save("key2", Entry("key2", "old2"))
         cut.readAll().flatten().map { it.mapValues { it.value?.value } }.first() shouldBe
                 mapOf("key1" to "old1", "key2" to "old2")
     }
+
     @Test
-    fun `readAll » remove from cache when stale`() = testScope.runTest {
+    fun `readAll » remove from cache when stale`() = runTest {
         repository.save("key1", Entry("key1", "old1"))
         repository.save("key2", Entry("key2", "old2"))
         val all = cut.readAll().flatten().map { it.keys }.stateIn(backgroundScope)

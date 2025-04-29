@@ -1,7 +1,6 @@
 package net.folivo.trixnity.client.store
 
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.modules.SerializersModule
@@ -19,10 +18,11 @@ import net.folivo.trixnity.core.model.events.m.room.NameEventContent
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class TimelineEventSerializerTest : TrixnityBaseTest() {
+class TimelineEventSerializerTest : TrixnityBaseTest2() {
 
     private val json = createMatrixEventJson(customModule = SerializersModule {
         contextual(
@@ -66,9 +66,10 @@ class TimelineEventSerializerTest : TrixnityBaseTest() {
         }
     """.trimToFlatJson()
 
-    
+
     private val messageResult = timelineEvent(Result.success(RoomMessageEventContent.TextBased.Text("hi")))
-    private val messageResultJson = timelineEventJson("""{"type":"m.room.message","value":{"body":"hi","msgtype":"m.text"}}""")
+    private val messageResultJson =
+        timelineEventJson("""{"type":"m.room.message","value":{"body":"hi","msgtype":"m.text"}}""")
 
     @Test
     fun `message event content » deserialize`() = runTest {

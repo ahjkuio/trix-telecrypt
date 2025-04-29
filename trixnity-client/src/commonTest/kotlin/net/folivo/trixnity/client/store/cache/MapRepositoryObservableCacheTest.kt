@@ -6,22 +6,18 @@ import io.kotest.matchers.maps.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.flatten
 import net.folivo.trixnity.client.store.repository.InMemoryMapRepository
 import net.folivo.trixnity.client.store.repository.RepositoryTransactionManager
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.measureTimedValue
 
-class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
-
-    private val testScope = TestScope()
-    private val clock = testScope.TestClock()
+class MapRepositoryObservableCacheTest : TrixnityBaseTest2() {
 
     private val repository = object : InMemoryMapRepository<String, String, String>() {
         override fun serializeKey(firstKey: String, secondKey: String): String = firstKey + secondKey
@@ -40,11 +36,11 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
         }
     }
 
-    private val cut = MapRepositoryObservableCache(repository, tm, testScope.backgroundScope, clock)
+    private val cut = MapRepositoryObservableCache(repository, tm, testScope.backgroundScope, testScope.testClock)
 
 
     @Test
-    fun `write » save into database without reading old value`() = testScope.runTest {
+    fun `write » save into database without reading old value`() = runTest {
         repository.save("firstKey", "secondKey1", "old")
         repository.save("firstKey", "secondKey2", "old")
         cut.set(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1"), "value1")
@@ -54,7 +50,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » save existing cache value without reading old value`() = testScope.runTest {
+    fun `write » save existing cache value without reading old value`() = runTest {
         repository.save("firstKey", "secondKey1", "old")
         cut.set(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1"), "value1")
         repository.get("firstKey") shouldBe mapOf("secondKey1" to "value1")
@@ -65,7 +61,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » delete without reading old value`() = testScope.runTest {
+    fun `write » delete without reading old value`() = runTest {
         repository.save("firstKey", "secondKey1", "old")
         repository.save("firstKey", "secondKey2", "old")
         cut.set(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1"), null)
@@ -75,7 +71,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » handle massive parallel manipulation of same key`() = testScope.runTest {
+    fun `write » handle massive parallel manipulation of same key`() = runTest {
         val database = MutableSharedFlow<String?>(replay = 3000)
 
         class InMemoryRepositoryWithHistory : InMemoryMapRepository<String, String, String>() {
@@ -86,8 +82,8 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
 
             override fun serializeKey(firstKey: String, secondKey: String): String = firstKey + secondKey
         }
-        
-        val cut = MapRepositoryObservableCache(InMemoryRepositoryWithHistory(), tm, backgroundScope, clock)
+
+        val cut = MapRepositoryObservableCache(InMemoryRepositoryWithHistory(), tm, backgroundScope, testClock)
         val (operationsTimeSum, completeTime) =
             measureTimedValue {
                 (0..99).map { i ->
@@ -109,7 +105,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write » handle massive parallel manipulation of different keys`() = testScope.runTest {
+    fun `write » handle massive parallel manipulation of different keys`() = runTest {
         val database = MutableSharedFlow<Pair<String, String>?>(replay = 3000)
 
         class InMemoryRepositoryWithHistory : InMemoryMapRepository<String, String, String>() {
@@ -120,7 +116,8 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
 
             override fun serializeKey(firstKey: String, secondKey: String): String = firstKey + secondKey
         }
-        val cut = MapRepositoryObservableCache(InMemoryRepositoryWithHistory(), tm, backgroundScope, clock)
+
+        val cut = MapRepositoryObservableCache(InMemoryRepositoryWithHistory(), tm, backgroundScope, testClock)
         val (operationsTimeSum, completeTime) =
             measureTimedValue {
                 coroutineScope {
@@ -145,7 +142,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write with update » save into database reading old value`() = testScope.runTest {
+    fun `write with update » save into database reading old value`() = runTest {
         repository.save("firstKey", "secondKey1", "old")
         cut.update(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1")) {
             it shouldBe "old"
@@ -162,7 +159,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `write with update » delete into database reading old value`() = testScope.runTest {
+    fun `write with update » delete into database reading old value`() = runTest {
         repository.save("firstKey", "secondKey1", "old")
         cut.update(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1")) {
             it shouldBe "old"
@@ -177,7 +174,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `read » load from database when not exists in cache`() = testScope.runTest {
+    fun `read » load from database when not exists in cache`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
         repository.save("firstKey", "secondKey2", "old2")
         cut.get(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1")).first() shouldBe "old1"
@@ -188,14 +185,14 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `read » prefer cache`() = testScope.runTest {
+    fun `read » prefer cache`() = runTest {
         cut.update(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1")) { "value1" }
         repository.delete("firstKey", "secondKey1")
         cut.get(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1")).first() shouldBe "value1"
     }
 
     @Test
-    fun `readByFirstKey » load from database when not exists in cache`() = testScope.runTest {
+    fun `readByFirstKey » load from database when not exists in cache`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
         repository.save("firstKey", "secondKey2", "old2")
         cut.readByFirstKey("firstKey").flatten().first() shouldBe mapOf(
@@ -205,7 +202,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `readByFirstKey » load from database when cache values removed`() = testScope.runTest {
+    fun `readByFirstKey » load from database when cache values removed`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
         repository.save("firstKey", "secondKey2", "old2")
         val startedCollectReadByFirstKey = MutableStateFlow(false)
@@ -238,7 +235,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `readByFirstKey » load from database when only partially exists in cache`() = testScope.runTest {
+    fun `readByFirstKey » load from database when only partially exists in cache`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
         repository.save("firstKey", "secondKey2", "old2")
         cut.get(MapRepositoryCoroutinesCacheKey("firstKey", "secondKey1")).first() shouldBe "old1"
@@ -252,7 +249,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `readByFirstKey » prefer cache`() = testScope.runTest {
+    fun `readByFirstKey » prefer cache`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
         repository.save("firstKey", "secondKey2", "old2")
         cut.readByFirstKey("firstKey").flatten().first() shouldBe mapOf(
@@ -269,7 +266,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `readByFirstKey » prefer cache even when values are added in cache`() = testScope.runTest {
+    fun `readByFirstKey » prefer cache even when values are added in cache`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
         repository.save("firstKey", "secondKey2", "old2")
         cut.readByFirstKey("firstKey").flatten().first() shouldBe mapOf(
@@ -287,7 +284,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `readByFirstKey » remove from cache when not used anymore`() = testScope.runTest {
+    fun `readByFirstKey » remove from cache when not used anymore`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
 
         val readByFirstJob = backgroundScope.launch { cut.readByFirstKey(key = "firstKey").flatten().collect() }
@@ -309,7 +306,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `readByFirstKey » remove from cache when stale`() = testScope.runTest {
+    fun `readByFirstKey » remove from cache when stale`() = runTest {
         repository.save("firstKey", "secondKey1", "old1")
         repository.save("firstKey", "secondKey2", "old2")
         val byFirstKey = cut.readByFirstKey(key = "firstKey").map { it.keys }.stateIn(backgroundScope)
@@ -323,7 +320,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `readByFirstKey » handle parallel read and write`() = testScope.runTest {
+    fun `readByFirstKey » handle parallel read and write`() = runTest {
         val repository = object : InMemoryMapRepository<String, String, String>() {
             override suspend fun save(firstKey: String, secondKey: String, value: String) {
                 delay(50.milliseconds)
@@ -332,7 +329,7 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
 
             override fun serializeKey(firstKey: String, secondKey: String): String = firstKey + secondKey
         }
-        val cut = MapRepositoryObservableCache(repository, tm, backgroundScope, clock)
+        val cut = MapRepositoryObservableCache(repository, tm, backgroundScope, testClock)
         cut.set(MapRepositoryCoroutinesCacheKey("firstKey", "secondsKey1"), "value1")
         coroutineScope {
             launch {
@@ -346,17 +343,18 @@ class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `index » has right subscription count`() = testScope.runTest {
+    fun `index » has right subscription count`() = runTest {
         val values =
             ConcurrentObservableMap<MapRepositoryCoroutinesCacheKey<String, String>, MutableStateFlow<CacheValue<String?>>>()
         val cut = MapRepositoryObservableCache(
             repository = repository,
             tm = tm,
             cacheScope = backgroundScope,
-            clock = clock,
+            clock = testClock,
             expireDuration = 50.milliseconds,
             values = values
         )
+
         suspend fun subscriptionCount1() =
             values.getIndexSubscriptionCount(MapRepositoryCoroutinesCacheKey("firstKey1", "secondsKey1"))
 

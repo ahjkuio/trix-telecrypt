@@ -2,7 +2,10 @@ package net.folivo.trixnity.client.key
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
-import net.folivo.trixnity.client.*
+import net.folivo.trixnity.client.getInMemoryAccountStore
+import net.folivo.trixnity.client.getInMemoryKeyStore
+import net.folivo.trixnity.client.getInMemoryOlmStore
+import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.mocks.OlmDecrypterMock
 import net.folivo.trixnity.client.mocks.OlmEncryptionServiceMock
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel
@@ -21,6 +24,8 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.olm.OlmInboundGroupSession
 import net.folivo.trixnity.olm.OlmOutboundGroupSession
 import net.folivo.trixnity.olm.freeAfter
@@ -28,7 +33,7 @@ import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class IncomingRoomKeyRequestEventHandlerTest : BaseTest() {
+class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest2() {
 
     private val room = RoomId("room", "server")
     private val senderKey = Key.Curve25519Key("sender", "sender")
@@ -39,9 +44,7 @@ class IncomingRoomKeyRequestEventHandlerTest : BaseTest() {
     private val aliceDevice = "ALICEDEVICE"
     private val bobDevice = "BOBDEVICE"
 
-    private val accountStore = getInMemoryAccountStore().apply {
-        scheduleSetup { updateAccount { it?.copy(olmPickleKey = "") } }
-    }
+    private val accountStore = getInMemoryAccountStore { updateAccount { it?.copy(olmPickleKey = "") } }
     private val keyStore = getInMemoryKeyStore()
     private val olmStore = getInMemoryOlmStore()
 
@@ -72,7 +75,7 @@ class IncomingRoomKeyRequestEventHandlerTest : BaseTest() {
     private var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
 
     @Test
-    fun `handleEncryptedIncomingKeyRequests » ignore request from other user`() = runTestWithSetup {
+    fun `handleEncryptedIncomingKeyRequests » ignore request from other user`() = runTest {
         handleEncryptedIncomingKeyRequestsSetup()
         cut.handleEncryptedIncomingKeyRequests(
             DecryptedOlmEventContainer(
@@ -96,7 +99,7 @@ class IncomingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleEncryptedIncomingKeyRequests » add request on request`() = runTestWithSetup {
+    fun `handleEncryptedIncomingKeyRequests » add request on request`() = runTest {
         handleEncryptedIncomingKeyRequestsSetup()
         cut.handleEncryptedIncomingKeyRequests(
             DecryptedOlmEventContainer(
@@ -120,7 +123,7 @@ class IncomingRoomKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleEncryptedIncomingKeyRequests » remove request on request cancellation`() = runTestWithSetup {
+    fun `handleEncryptedIncomingKeyRequests » remove request on request cancellation`() = runTest {
         handleEncryptedIncomingKeyRequestsSetup()
         cut.handleEncryptedIncomingKeyRequests(
             DecryptedOlmEventContainer(
@@ -259,7 +262,7 @@ class IncomingRoomKeyRequestEventHandlerTest : BaseTest() {
         }
     }
 
-    private fun answerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTestWithSetup {
+    private fun answerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTest {
         processIncomingKeyRequestsSetup()
         keyStore.updateDeviceKeys(alice) {
             mapOf(
@@ -291,7 +294,7 @@ class IncomingRoomKeyRequestEventHandlerTest : BaseTest() {
         sendToDeviceEvents?.get(alice)?.get(aliceDevice) shouldNotBe null
     }
 
-    private fun notAnswerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTestWithSetup {
+    private fun notAnswerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTest {
         processIncomingKeyRequestsSetup()
 
         keyStore.updateDeviceKeys(alice) {

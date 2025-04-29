@@ -4,9 +4,6 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.kotest.matchers.types.shouldBeInstanceOf
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.deferredLazy
 import net.folivo.trixnity.client.getInMemoryKeyStore
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel
 import net.folivo.trixnity.client.store.StoredCrossSigningKeys
@@ -20,18 +17,18 @@ import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStar
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.olm.OlmSAS
 import net.folivo.trixnity.olm.freeAfter
 import kotlin.test.Test
 
-class ActiveSasVerificationStateTest : TrixnityBaseTest() {
-    
-    private val testScope = TestScope()
-    private val keyStore = deferredLazy { testScope.getInMemoryKeyStore() }
+class ActiveSasVerificationStateTest : TrixnityBaseTest2() {
+
+    private val keyStore = getInMemoryKeyStore()
 
     @Test
-    fun `TheirSasStart » accept » send SasAcceptEventContent`() = testScope.runTest {
+    fun `TheirSasStart » accept » send SasAcceptEventContent`() = runTest {
         freeAfter(OlmSAS.create()) { olmSas ->
             var step: VerificationStep? = null
             val cut = TheirSasStart(
@@ -59,7 +56,7 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `TheirSasStart » accept » cancel when hash not supported`() = testScope.runTest {
+    fun `TheirSasStart » accept » cancel when hash not supported`() = runTest {
         freeAfter(OlmSAS.create()) { olmSas ->
             var step: VerificationStep? = null
             val cut = TheirSasStart(
@@ -86,10 +83,9 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
             result.code shouldBe UnknownMethod
         }
     }
-    @Test
-    fun `ComparisonByUser » match send SasMacEventContent with own device key and master key`() = testScope.runTest {
-        val keyStore = keyStore.await()
 
+    @Test
+    fun `ComparisonByUser » match send SasMacEventContent with own device key and master key`() = runTest {
         freeAfter(OlmSAS.create(), OlmSAS.create()) { olmSas1, olmSas2 ->
             olmSas1.setTheirPublicKey(olmSas2.publicKey)
             keyStore.updateDeviceKeys(UserId("alice", "server")) {
@@ -171,7 +167,7 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `ComparisonByUser » match » cancel when message authentication code is not supported`() = testScope.runTest {
+    fun `ComparisonByUser » match » cancel when message authentication code is not supported`() = runTest {
         freeAfter(OlmSAS.create()) { olmSAS ->
             var step: VerificationStep? = null
             val cut = ComparisonByUser(
@@ -185,7 +181,7 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
                 relatesTo = null,
                 transactionId = "t",
                 olmSas = olmSAS,
-                keyStore = keyStore.await()
+                keyStore = keyStore
             ) { step = it }
             cut.match()
             val result = step
@@ -195,7 +191,7 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `ComparisonByUser » noMatch`() = testScope.runTest {
+    fun `ComparisonByUser » noMatch`() = runTest {
         freeAfter(OlmSAS.create()) { olmSAS ->
             var step: VerificationStep? = null
             val cut = ComparisonByUser(
@@ -209,7 +205,7 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
                 relatesTo = null,
                 transactionId = "t",
                 olmSas = olmSAS,
-                keyStore = keyStore.await()
+                keyStore = keyStore
             ) { step = it }
             cut.noMatch()
             val result = step

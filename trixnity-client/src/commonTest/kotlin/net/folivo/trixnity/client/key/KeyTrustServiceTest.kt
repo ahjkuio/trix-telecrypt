@@ -3,13 +3,15 @@ package net.folivo.trixnity.client.key
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.ktor.util.*
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
-import net.folivo.trixnity.client.*
+import net.folivo.trixnity.client.clearOutdatedKeys
+import net.folivo.trixnity.client.getInMemoryGlobalAccountDataStore
+import net.folivo.trixnity.client.getInMemoryKeyStore
+import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.mocks.SignServiceMock
 import net.folivo.trixnity.client.store.*
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel.*
@@ -30,6 +32,10 @@ import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.createAesHmacSha2MacFromKey
 import net.folivo.trixnity.crypto.key.encryptSecret
 import net.folivo.trixnity.crypto.sign.VerifyResult
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.getValue
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.suspendLazy
 import net.folivo.trixnity.olm.OlmPkSigning
 import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
@@ -37,9 +43,8 @@ import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.time.Duration.Companion.seconds
 
-class KeyTrustServiceTest : BaseTest() {
+class KeyTrustServiceTest : TrixnityBaseTest2() {
     private val alice = UserId("alice", "server")
     private val aliceDevice = "ALICE_DEVICE"
     private val bob = UserId("bob", "server")
@@ -64,7 +69,7 @@ class KeyTrustServiceTest : BaseTest() {
 
     private val recoveryKey = Random.nextBytes(32)
     private val iv = Random.nextBytes(16)
-    private val keyInfo = deferredLazy {
+    private val keyInfo by suspendLazy {
         SecretKeyEventContent.AesHmacSha2Key(
             iv = iv.encodeBase64(),
             mac = createAesHmacSha2MacFromKey(recoveryKey, iv)
@@ -72,20 +77,13 @@ class KeyTrustServiceTest : BaseTest() {
     }
     private val keyId = "keyId"
 
-    private val masterSigningPrivateKey: FunDeferred<String>
-    private val masterSigningPublicKey: FunDeferred<String>
+    private val _masterSigningKeys = suspendLazy { freeAfter(OlmPkSigning.create(null)) { it.privateKey to it.publicKey } }
+    private val masterSigningPrivateKey by _masterSigningKeys.map { it.first }
+    private val masterSigningPublicKey by _masterSigningKeys.map { it.second }
 
-    init {
-        val masterSigningKeys = deferredLazy {
-            freeAfter(OlmPkSigning.create(null)) { it.privateKey to it.publicKey }
-        }
-        masterSigningPrivateKey = deferredLazy { masterSigningKeys().first }
-        masterSigningPublicKey = deferredLazy { masterSigningKeys().second }
-    }
-
-    private val encryptedMasterSigningKey = deferredLazy {
+    private val encryptedMasterSigningKey by suspendLazy {
         MasterKeyEventContent(
-            encryptSecret(recoveryKey, keyId, "m.cross_signing.master", masterSigningPrivateKey(), json)
+            encryptSecret(recoveryKey, keyId, "m.cross_signing.master", masterSigningPrivateKey, json)
         )
     }
 
@@ -94,13 +92,13 @@ class KeyTrustServiceTest : BaseTest() {
     private val bobSignedKey = Ed25519Key(bobDevice, "signedValue")
 
     @Test
-    fun `checkOwnAdvertisedMasterKeyAndVerifySelf » fail when master key cannot be found`() = runTestWithSetup {
-        cut.checkOwnAdvertisedMasterKeyAndVerifySelf(recoveryKey, keyId, keyInfo()).isFailure shouldBe true
+    fun `checkOwnAdvertisedMasterKeyAndVerifySelf » fail when master key cannot be found`() = runTest {
+        cut.checkOwnAdvertisedMasterKeyAndVerifySelf(recoveryKey, keyId, keyInfo).isFailure shouldBe true
     }
 
     @Test
-    fun `checkOwnAdvertisedMasterKeyAndVerifySelf » fail when master key does not match`() = runTestWithSetup {
-        globalAccountDataStore.save(GlobalAccountDataEvent(encryptedMasterSigningKey()))
+    fun `checkOwnAdvertisedMasterKeyAndVerifySelf » fail when master key does not match`() = runTest {
+        globalAccountDataStore.save(GlobalAccountDataEvent(encryptedMasterSigningKey))
         val publicKey = Random.nextBytes(32).encodeUnpaddedBase64()
         keyStore.updateCrossSigningKeys(alice) {
             setOf(
@@ -116,11 +114,11 @@ class KeyTrustServiceTest : BaseTest() {
             )
         }
 
-        cut.checkOwnAdvertisedMasterKeyAndVerifySelf(recoveryKey, keyId, keyInfo()).isFailure shouldBe true
+        cut.checkOwnAdvertisedMasterKeyAndVerifySelf(recoveryKey, keyId, keyInfo).isFailure shouldBe true
     }
 
     @Test
-    fun `checkOwnAdvertisedMasterKeyAndVerifySelf » be success when master key matches`() = runTestWithSetup {
+    fun `checkOwnAdvertisedMasterKeyAndVerifySelf » be success when master key matches`() = runTest {
         var addSignaturesRequest: Map<UserId, Map<String, JsonElement>>? = null
 
         apiConfig.endpoints {
@@ -130,10 +128,10 @@ class KeyTrustServiceTest : BaseTest() {
             }
         }
 
-        globalAccountDataStore.save(GlobalAccountDataEvent(encryptedMasterSigningKey()))
+        globalAccountDataStore.save(GlobalAccountDataEvent(encryptedMasterSigningKey))
         val aliceMasterKey = CrossSigningKeys(
             alice, setOf(MasterKey), keysOf(
-                Ed25519Key(masterSigningPublicKey(), masterSigningPublicKey())
+                Ed25519Key(masterSigningPublicKey, masterSigningPublicKey)
             )
         )
         keyStore.updateCrossSigningKeys(alice) {
@@ -159,20 +157,20 @@ class KeyTrustServiceTest : BaseTest() {
             )
         }
 
-        cut.checkOwnAdvertisedMasterKeyAndVerifySelf(recoveryKey, keyId, keyInfo()).getOrThrow()
+        cut.checkOwnAdvertisedMasterKeyAndVerifySelf(recoveryKey, keyId, keyInfo).getOrThrow()
 
         addSignaturesRequest shouldBe (
-            mapOf(
-                alice to mapOf(
-                    masterSigningPublicKey() to json.encodeToJsonElement(aliceMasterKey)
+                mapOf(
+                    alice to mapOf(
+                        masterSigningPublicKey to json.encodeToJsonElement(aliceMasterKey)
+                    )
                 )
-            )
-        )
+                )
     }
 
     private suspend fun TestScope.updateTrustLevelOfKeyChainSignedBySetup() {
         clearOutdatedKeys { keyStore }
-        // this is a key chain with loop -> it should not loop
+        // this is a keychain with loop -> it should not loop
         keyStore.saveKeyChainLink(
             KeyChainLink(
                 signingUserId = alice,
@@ -201,7 +199,7 @@ class KeyTrustServiceTest : BaseTest() {
 
 
     @Test
-    fun `updateTrustLevelOfKeyChainSignedBy » calculate trust level and update device keys`() = runTestWithSetup {
+    fun `updateTrustLevelOfKeyChainSignedBy » calculate trust level and update device keys`() = runTest {
         updateTrustLevelOfKeyChainSignedBySetup()
         val bobKey = StoredDeviceKeys(
             Signed(
@@ -219,7 +217,7 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `updateTrustLevelOfKeyChainSignedBy » calculate trust level and update cross signing keys`() =
-        runTestWithSetup {
+        runTest {
             updateTrustLevelOfKeyChainSignedBySetup()
             val key = StoredCrossSigningKeys(
                 Signed(
@@ -259,7 +257,7 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `calculateTrustLevel » without key chain » be NotCrossSigned when key is verified when master key exists`() =
-        runTestWithSetup {
+        runTest {
             calculateTrustLevelSetup()
             keyStore.updateCrossSigningKeys(alice) {
                 setOf(
@@ -279,7 +277,7 @@ class KeyTrustServiceTest : BaseTest() {
         }
 
     @Test
-    fun `calculateTrustLevel » without key chain » be Valid and verified when key is verified`() = runTestWithSetup {
+    fun `calculateTrustLevel » without key chain » be Valid and verified when key is verified`() = runTest {
         calculateTrustLevelSetup()
         keyStore.saveKeyVerificationState(
             Ed25519Key("AAAAAA", "edKeyValue"), Verified("edKeyValue")
@@ -289,7 +287,7 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `calculateTrustLevel » without key chain » be CrossSigned and verified when key is verified and a master key`() =
-        runTestWithSetup {
+        runTest {
             calculateTrustLevelSetup()
             keyStore.saveKeyVerificationState(
                 Ed25519Key("edKeyValue", "edKeyValue"), Verified("edKeyValue")
@@ -298,7 +296,7 @@ class KeyTrustServiceTest : BaseTest() {
         }
 
     @Test
-    fun `calculateTrustLevel » without key chain » be Blocked when key is blocked`() = runTestWithSetup {
+    fun `calculateTrustLevel » without key chain » be Blocked when key is blocked`() = runTest {
         calculateTrustLevelSetup()
         keyStore.saveKeyVerificationState(
             Ed25519Key("AAAAAA", "edKeyValue"), KeyVerificationState.Blocked("edKeyValue")
@@ -307,19 +305,19 @@ class KeyTrustServiceTest : BaseTest() {
     }
 
     @Test
-    fun `calculateTrustLevel » without key chain » be Valid when there is no master key`() = runTestWithSetup {
+    fun `calculateTrustLevel » without key chain » be Valid when there is no master key`() = runTest {
         calculateTrustLevelSetup()
         cut.calculateDeviceKeysTrustLevel(withoutKeyChaindeviceKeys) shouldBe Valid(false)
     }
 
     @Test
-    fun `calculateTrustLevel » without key chain » be CrossSigned when it is a master key`() = runTestWithSetup {
+    fun `calculateTrustLevel » without key chain » be CrossSigned when it is a master key`() = runTest {
         calculateTrustLevelSetup()
         cut.calculateCrossSigningKeysTrustLevel(masterKey) shouldBe CrossSigned(false)
     }
 
     @Test
-    fun `calculateTrustLevel » without key chain » be NotCrossSigned when there is a master key`() = runTestWithSetup {
+    fun `calculateTrustLevel » without key chain » be NotCrossSigned when there is a master key`() = runTest {
         calculateTrustLevelSetup()
         keyStore.updateCrossSigningKeys(alice) {
             setOf(
@@ -335,7 +333,7 @@ class KeyTrustServiceTest : BaseTest() {
         cut.calculateDeviceKeysTrustLevel(withoutKeyChaindeviceKeys) shouldBe NotCrossSigned
     }
 
-    val selfSigningChaindeviceKeys = Signed(
+    private val selfSigningChaindeviceKeys = Signed(
         DeviceKeys(
             bob, bobDevice, setOf(EncryptionAlgorithm.Megolm, EncryptionAlgorithm.Olm),
             keysOf(
@@ -387,12 +385,12 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `calculateTrustLevel » with master key but only self signing key chain BOB_DEVICE - BOB_DEVICE » be NotCrossSigned`() =
-        runTestWithSetup {
+        runTest {
             selfSigningChainSetup()
             cut.calculateDeviceKeysTrustLevel(selfSigningChaindeviceKeys) shouldBe NotCrossSigned
         }
 
-    val keyChaindeviceKeys = Signed(
+    private val keyChaindeviceKeys = Signed(
         DeviceKeys(
             bob, bobDevice, setOf(EncryptionAlgorithm.Megolm, EncryptionAlgorithm.Olm),
             keysOf(
@@ -469,7 +467,7 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `calculateTrustLevel » with key chain BOB_DEVICE - BOB_SSK - BOB_MSK - ALICE_USK - ALICE_MSK - ALICE_DEVICE » be CrossSigned when there is a master key in key chain`() =
-        runTestWithSetup {
+        runTest {
             withKeyChainSetup()
             cut.calculateDeviceKeysTrustLevel(keyChaindeviceKeys) shouldBe CrossSigned(false)
             keyStore.getKeyChainLinksBySigningKey(alice, Ed25519Key("ALICE_MSK", "...")) shouldBe setOf(
@@ -484,7 +482,7 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `calculateTrustLevel » with key chain BOB_DEVICE - BOB_SSK - BOB_MSK - ALICE_USK - ALICE_MSK - ALICE_DEVICE » be CrossSigned and verified when there is a verified key in key chain`() =
-        runTestWithSetup {
+        runTest {
             withKeyChainSetup()
             keyStore.saveKeyVerificationState(
                 Ed25519Key(aliceDevice, "..."), Verified("...")
@@ -502,7 +500,7 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `calculateTrustLevel » with key chain BOB_DEVICE - BOB_SSK - BOB_MSK - ALICE_USK - ALICE_MSK - ALICE_DEVICE » be Blocked when there is a blocked key in key chain`() =
-        runTestWithSetup {
+        runTest {
             withKeyChainSetup()
             keyStore.saveKeyVerificationState(
                 Ed25519Key(bobDevice, "..."), KeyVerificationState.Blocked("...")
@@ -511,7 +509,7 @@ class KeyTrustServiceTest : BaseTest() {
         }
 
 
-    val simpleKeyChaindeviceKeys = Signed(
+    private val simpleKeyChaindeviceKeys = Signed(
         DeviceKeys(
             bob, bobDevice, setOf(EncryptionAlgorithm.Megolm, EncryptionAlgorithm.Olm),
             keysOf(
@@ -571,13 +569,13 @@ class KeyTrustServiceTest : BaseTest() {
 
     @Test
     fun `calculateTrustLevel » with key chain BOB_DEVICE - BOB_SSK - BOB_MSK » be CrossSigned when there is a master key in key chain`() =
-        runTestWithSetup {
+        runTest {
             simpleKeyChainSetup()
             cut.calculateDeviceKeysTrustLevel(simpleKeyChaindeviceKeys) shouldBe CrossSigned(false)
         }
 
     @Test
-    fun `trustAndSignKeys » handle own account keys`() = runTestWithSetup {
+    fun `trustAndSignKeys » handle own account keys`() = runTest {
         var addSignaturesRequest: Map<UserId, Map<String, JsonElement>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(AddSignatures()) {
@@ -653,7 +651,7 @@ class KeyTrustServiceTest : BaseTest() {
     }
 
     @Test
-    fun `trustAndSignKeys » handle others account keys`() = runTestWithSetup {
+    fun `trustAndSignKeys » handle others account keys`() = runTest {
         var addSignaturesRequest: Map<UserId, Map<String, JsonElement>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(AddSignatures()) {
@@ -722,7 +720,7 @@ class KeyTrustServiceTest : BaseTest() {
     }
 
     @Test
-    fun `trustAndSignKeys » throw exception when signature upload fails`() = runTestWithSetup {
+    fun `trustAndSignKeys » throw exception when signature upload fails`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(AddSignatures()) {
                 AddSignatures.Response(mapOf(alice to mapOf("AAAAAA" to JsonPrimitive("oh"))))

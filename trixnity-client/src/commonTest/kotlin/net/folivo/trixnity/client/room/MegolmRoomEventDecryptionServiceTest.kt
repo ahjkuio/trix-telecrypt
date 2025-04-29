@@ -4,12 +4,13 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.*
+import net.folivo.trixnity.client.getInMemoryOlmStore
+import net.folivo.trixnity.client.getInMemoryRoomStateStore
+import net.folivo.trixnity.client.getInMemoryRoomStore
 import net.folivo.trixnity.client.mocks.KeyBackupServiceMock
 import net.folivo.trixnity.client.mocks.OlmEncryptionServiceMock
 import net.folivo.trixnity.client.mocks.OutgoingRoomKeyRequestEventHandlerMock
+import net.folivo.trixnity.client.simpleRoom
 import net.folivo.trixnity.clientserverapi.model.keys.GetRoomKeysBackupVersionResponse
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.UserId
@@ -26,36 +27,32 @@ import net.folivo.trixnity.core.model.keys.KeyValue.Ed25519KeyValue
 import net.folivo.trixnity.core.model.keys.RoomKeyBackupAuthData
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService.DecryptMegolmError
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {
+class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest2() {
     private val alice = UserId("alice", "server")
     private val room = simpleRoom.roomId
 
-    private val testScope = TestScope()
-
-    private val roomStore = deferredLazy {
-        testScope.getInMemoryRoomStore().apply {
-            update(room) { simpleRoom.copy(encrypted = true) }
-        }
+    private val roomStore = getInMemoryRoomStore {
+        update(room) { simpleRoom.copy(encrypted = true) }
     }
-    private val roomStateStore = deferredLazy {
-        testScope.getInMemoryRoomStateStore().apply {
-            save(
-                ClientEvent.RoomEvent.StateEvent(
-                    EncryptionEventContent(algorithm = EncryptionAlgorithm.Megolm),
-                    EventId("enc_state"),
-                    alice,
-                    room,
-                    1234,
-                    stateKey = "",
-                )
+
+    private val roomStateStore = getInMemoryRoomStateStore {
+        save(
+            ClientEvent.RoomEvent.StateEvent(
+                EncryptionEventContent(algorithm = EncryptionAlgorithm.Megolm),
+                EventId("enc_state"),
+                alice,
+                room,
+                1234,
+                stateKey = "",
             )
-        }
+        )
     }
 
-    private val olmCryptoStore = deferredLazy { testScope.getInMemoryOlmStore() }
+    private val olmCryptoStore = getInMemoryOlmStore()
 
     private val keyBackupServiceMock = KeyBackupServiceMock().apply {
         version.value = GetRoomKeysBackupVersionResponse.V1(
@@ -66,17 +63,15 @@ class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {
     private val olmEncyptionServiceMock = OlmEncryptionServiceMock()
     private val outgoingRoomKeyRequestEventHandlerMock = OutgoingRoomKeyRequestEventHandlerMock()
 
-    private val cut = deferredLazy {
-        MegolmRoomEventEncryptionService(
-            roomStore = roomStore(),
-            loadMembersService = { _, _ -> },
-            roomStateStore = roomStateStore(),
-            olmCryptoStore = olmCryptoStore(),
-            keyBackupService = keyBackupServiceMock,
-            outgoingRoomKeyRequestEventHandler = outgoingRoomKeyRequestEventHandlerMock,
-            olmEncryptionService = olmEncyptionServiceMock
-        )
-    }
+    private val cut = MegolmRoomEventEncryptionService(
+        roomStore = roomStore,
+        loadMembersService = { _, _ -> },
+        roomStateStore = roomStateStore,
+        olmCryptoStore = olmCryptoStore,
+        keyBackupService = keyBackupServiceMock,
+        outgoingRoomKeyRequestEventHandler = outgoingRoomKeyRequestEventHandlerMock,
+        olmEncryptionService = olmEncyptionServiceMock
+    )
 
     private val session = "SESSION"
     private val senderKey = Key.Curve25519Key(null, "senderKey")
@@ -95,8 +90,8 @@ class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {
         DecryptedMegolmEvent(RoomMessageEventContent.TextBased.Text("decrypted"), room)
 
     @Test
-    fun `encrypt » only encrypt in room with megolm algorithm`() = testScope.runTest {
-        roomStateStore().save(
+    fun `encrypt » only encrypt in room with megolm algorithm`() = runTest {
+        roomStateStore.save(
             ClientEvent.RoomEvent.StateEvent(
                 EncryptionEventContent(algorithm = EncryptionAlgorithm.Unknown("super-duper-crypto")),
                 EventId("enc_state"),
@@ -106,21 +101,21 @@ class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {
                 stateKey = "",
             )
         )
-        cut().encrypt(RoomMessageEventContent.TextBased.Text("hi"), room) shouldBe null
+        cut.encrypt(RoomMessageEventContent.TextBased.Text("hi"), room) shouldBe null
     }
 
     @Test
-    fun `encrypt » encrypt`() = testScope.runTest {
+    fun `encrypt » encrypt`() = runTest {
         val encryptedEvent = MegolmEncryptedMessageEventContent("cipher", sessionId = "sessionId")
         olmEncyptionServiceMock.returnEncryptMegolm = Result.success(encryptedEvent)
-        cut().encrypt(RoomMessageEventContent.TextBased.Text("hi"), room) shouldBe Result.success(
+        cut.encrypt(RoomMessageEventContent.TextBased.Text("hi"), room) shouldBe Result.success(
             encryptedEvent
         )
     }
 
     @Test
-    fun `decrypt » return null when unsupported`() = testScope.runTest {
-        cut().decrypt(
+    fun `decrypt » return null when unsupported`() = runTest {
+        cut.decrypt(
             MessageEvent(
                 RoomMessageEventContent.TextBased.Text("unsupported"),
                 EventId("$1event"),
@@ -132,8 +127,8 @@ class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `decrypt » only decrypt in room with megolm alroithm`() = testScope.runTest {
-        roomStateStore().save(
+    fun `decrypt » only decrypt in room with megolm alroithm`() = runTest {
+        roomStateStore.save(
             ClientEvent.RoomEvent.StateEvent(
                 EncryptionEventContent(algorithm = EncryptionAlgorithm.Unknown("super-duper-crypto")),
                 EventId("enc_state"),
@@ -144,47 +139,47 @@ class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {
             )
         )
         olmEncyptionServiceMock.returnDecryptMegolm.add(Result.success(expectedDecryptedEvent))
-        olmCryptoStore().updateInboundMegolmSession(session, room) { storedSession }
-        cut().decrypt(encryptedEvent) shouldBe null
+        olmCryptoStore.updateInboundMegolmSession(session, room) { storedSession }
+        cut.decrypt(encryptedEvent) shouldBe null
     }
 
     @Test
-    fun `decrypt » decrypt event`() = testScope.runTest {
+    fun `decrypt » decrypt event`() = runTest {
         olmEncyptionServiceMock.returnDecryptMegolm.add(Result.success(expectedDecryptedEvent))
-        olmCryptoStore().updateInboundMegolmSession(session, room) { storedSession }
-        cut().decrypt(encryptedEvent).shouldNotBeNull().getOrThrow() shouldBe expectedDecryptedEvent.content
+        olmCryptoStore.updateInboundMegolmSession(session, room) { storedSession }
+        cut.decrypt(encryptedEvent).shouldNotBeNull().getOrThrow() shouldBe expectedDecryptedEvent.content
     }
 
     @Test
-    fun `decrypt » handle error`() = testScope.runTest {
+    fun `decrypt » handle error`() = runTest {
         olmEncyptionServiceMock.returnDecryptMegolm.add(
             Result.failure(DecryptMegolmError.ValidationFailed(""))
         )
-        olmCryptoStore().updateInboundMegolmSession(session, room) { storedSession }
-        cut().decrypt(encryptedEvent).shouldNotBeNull()
+        olmCryptoStore.updateInboundMegolmSession(session, room) { storedSession }
+        cut.decrypt(encryptedEvent).shouldNotBeNull()
             .exceptionOrNull() shouldBe DecryptMegolmError.ValidationFailed("")
     }
 
     @Test
-    fun `decrypt » wait for olm session and ask key backup for it`() = testScope.runTest {
+    fun `decrypt » wait for olm session and ask key backup for it`() = runTest {
         olmEncyptionServiceMock.returnDecryptMegolm.add(Result.success(expectedDecryptedEvent))
 
-        val result = async { cut().decrypt(encryptedEvent) }
+        val result = async { cut.decrypt(encryptedEvent) }
         delay(20)
-        olmCryptoStore().updateInboundMegolmSession(session, room) { storedSession }
+        olmCryptoStore.updateInboundMegolmSession(session, room) { storedSession }
         delay(20)
         result.await().shouldNotBeNull().getOrThrow() shouldBe expectedDecryptedEvent.content
         keyBackupServiceMock.loadMegolmSessionCalled.value.first() shouldBe Pair(room, session)
     }
 
     @Test
-    fun `decrypt » wait for olm session and ask other device for it when key backup disabled`() = testScope.runTest {
+    fun `decrypt » wait for olm session and ask other device for it when key backup disabled`() = runTest {
         keyBackupServiceMock.version.value = null
         olmEncyptionServiceMock.returnDecryptMegolm.add(Result.success(expectedDecryptedEvent))
 
-        val result = async { cut().decrypt(encryptedEvent) }
+        val result = async { cut.decrypt(encryptedEvent) }
         delay(20)
-        olmCryptoStore().updateInboundMegolmSession(session, room) { storedSession }
+        olmCryptoStore.updateInboundMegolmSession(session, room) { storedSession }
         delay(20)
         result.await().shouldNotBeNull().getOrThrow() shouldBe expectedDecryptedEvent.content
         outgoingRoomKeyRequestEventHandlerMock.requestRoomKeysCalled.value.first() shouldBe Pair(room, session)
@@ -192,17 +187,17 @@ class MegolmRoomEventDecryptionServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `decrypt » wait for olm session and ask key backup for it when existing session does not known the index`() =
-        testScope.runTest {
+        runTest {
             olmEncyptionServiceMock.returnDecryptMegolm.add(Result.failure(DecryptMegolmError.MegolmKeyUnknownMessageIndex))
             olmEncyptionServiceMock.returnDecryptMegolm.add(Result.success(expectedDecryptedEvent))
 
-            olmCryptoStore().updateInboundMegolmSession(session, room) {
+            olmCryptoStore.updateInboundMegolmSession(session, room) {
                 storedSession.copy(firstKnownIndex = 4)
             }
-            val result = async { cut().decrypt(encryptedEvent) }
+            val result = async { cut.decrypt(encryptedEvent) }
 
             delay(50)
-            olmCryptoStore().updateInboundMegolmSession(session, room) {
+            olmCryptoStore.updateInboundMegolmSession(session, room) {
                 storedSession.copy(firstKnownIndex = 3)
             }
             result.await().shouldNotBeNull().getOrThrow() shouldBe expectedDecryptedEvent.content

@@ -36,6 +36,8 @@ import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.crypto.olm.StoredOutboundMegolmSession
 import net.folivo.trixnity.crypto.sign.VerifyResult
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
@@ -43,7 +45,7 @@ import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.milliseconds
 
 
-class OutdatedKeysHandlerTest : BaseTest() {
+class OutdatedKeysHandlerTest : TrixnityBaseTest2() {
 
     private val room = RoomId("room", "server")
     private val alice = UserId("alice", "server")
@@ -94,7 +96,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleDeviceLists » device key is tracked » add changed devices to outdated keys`() = runTestWithSetup {
+    fun `handleDeviceLists » device key is tracked » add changed devices to outdated keys`() = runTest {
         keyStore.updateOutdatedKeys { setOf(alice) }
         keyStore.updateDeviceKeys(bob) { mapOf() }
         cut.handleDeviceLists(Sync.Response.DeviceLists(changed = setOf(bob)), SyncState.RUNNING)
@@ -102,7 +104,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleDeviceLists » device key is tracked » remove key when user left`() = runTestWithSetup {
+    fun `handleDeviceLists » device key is tracked » remove key when user left`() = runTest {
         keyStore.updateOutdatedKeys { setOf(alice, bob) }
         keyStore.updateDeviceKeys(alice) { mapOf() }
         cut.handleDeviceLists(Sync.Response.DeviceLists(left = setOf(alice)), SyncState.RUNNING)
@@ -114,14 +116,14 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `handleDeviceLists » device key is not tracked » not add changed devices to outdated keys`() =
-        runTestWithSetup {
+        runTest {
             keyStore.updateOutdatedKeys { setOf(alice) }
             cut.handleDeviceLists(Sync.Response.DeviceLists(changed = setOf(bob)), SyncState.RUNNING)
             keyStore.getOutdatedKeysFlow().first() shouldContainExactly setOf(alice)
         }
 
     @Test
-    fun `handleDeviceLists » do nothing on initial sync`() = runTestWithSetup {
+    fun `handleDeviceLists » do nothing on initial sync`() = runTest {
         keyStore.updateOutdatedKeys { setOf(alice) }
         keyStore.updateDeviceKeys(alice) { mapOf() }
         keyStore.updateDeviceKeys(bob) { mapOf() }
@@ -133,7 +135,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleDeviceLists » always handle own keys`() = runTestWithSetup {
+    fun `handleDeviceLists » always handle own keys`() = runTest {
         cut.handleDeviceLists(
             Sync.Response.DeviceLists(changed = setOf(us, bob)),
             SyncState.RUNNING
@@ -142,7 +144,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleDeviceLists » always handle own keys in initial sync`() = runTestWithSetup {
+    fun `handleDeviceLists » always handle own keys in initial sync`() = runTest {
         cut.handleDeviceLists(
             Sync.Response.DeviceLists(changed = setOf(us, bob)),
             SyncState.INITIAL_SYNC
@@ -151,7 +153,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleDeviceLists » never remove own keys`() = runTestWithSetup {
+    fun `handleDeviceLists » never remove own keys`() = runTest {
         keyStore.updateDeviceKeys(us) { mapOf() }
         cut.handleDeviceLists(
             Sync.Response.DeviceLists(left = setOf(us, bob)),
@@ -161,7 +163,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateDeviceKeysFromChangedMembership » ignore unencrypted rooms`() = runTestWithSetup {
+    fun `updateDeviceKeysFromChangedMembership » ignore unencrypted rooms`() = runTest {
         roomStore.update(room) { simpleRoom.copy(roomId = room, encrypted = true) }
         val room2 = RoomId("roo2", "server")
         roomStore.update(room2) { simpleRoom.copy(roomId = room2) }
@@ -183,7 +185,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `updateDeviceKeysFromChangedMembership » remove device keys on leave or ban of the last encrypted room`() =
-        runTestWithSetup {
+        runTest {
             roomStore.update(room) { simpleRoom.copy(roomId = room, encrypted = true) }
             keyStore.updateDeviceKeys(alice) { mapOf(aliceDevice to aliceKeys) }
             cut.updateDeviceKeysFromChangedMembership(
@@ -224,7 +226,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `updateDeviceKeysFromChangedMembership » not remove device keys on leave or ban when there are more rooms`() =
-        runTestWithSetup {
+        runTest {
             roomStore.update(room) { simpleRoom.copy(roomId = room, encrypted = true) }
             val otherRoom = RoomId("otherRoom", "server")
             keyStore.updateDeviceKeys(alice) { mapOf(aliceDevice to aliceKeys) }
@@ -279,7 +281,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `updateDeviceKeysFromChangedMembership » not remove our device keys on leave or ban when there are no more rooms`() =
-        runTestWithSetup {
+        runTest {
             roomStore.update(room) { simpleRoom.copy(roomId = room, encrypted = true) }
             keyStore.updateDeviceKeys(us) { mapOf(ourDevice to ourKeys) }
 
@@ -321,7 +323,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
         }
 
     @Test
-    fun `updateDeviceKeysFromChangedMembership » ignore join when key already tracked`() = runTestWithSetup {
+    fun `updateDeviceKeysFromChangedMembership » ignore join when key already tracked`() = runTest {
         roomStore.update(room) { simpleRoom.copy(roomId = room, encrypted = true) }
         keyStore.updateDeviceKeys(alice) { mapOf(aliceDevice to aliceKeys) }
         cut.updateDeviceKeysFromChangedMembership(
@@ -345,7 +347,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `updateDeviceKeysFromChangedMembership » not mark keys as outdated when not members loaded or loading`() =
-        runTestWithSetup {
+        runTest {
             roomStore.update(room) { simpleRoom.copy(roomId = room, encrypted = true) }
             cut.updateDeviceKeysFromChangedMembership(
                 listOf(
@@ -365,7 +367,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `updateDeviceKeysFromChangedMembership » not mark keys as outdated when join but keys are already tracked`() =
-        runTestWithSetup {
+        runTest {
             roomStore.update(room) { simpleRoom.copy(roomId = room, encrypted = true) }
             keyStore.updateDeviceKeys(alice) { mapOf(aliceDevice to aliceKeys) }
             cut.updateDeviceKeysFromChangedMembership(
@@ -399,7 +401,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     )
 
     @Test
-    fun `updateOutdatedKeys » do nothing when no keys outdated`() = runTestWithSetup {
+    fun `updateOutdatedKeys » do nothing when no keys outdated`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         var getKeysCalled = false
         apiConfig.endpoints {
@@ -419,7 +421,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » set to empty if there are no keys`() = runTestWithSetup {
+    fun `updateOutdatedKeys » set to empty if there are no keys`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         apiConfig.endpoints {
             matrixJsonEndpoint(GetKeys()) {
@@ -436,7 +438,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » master keys » allow missing signature`() = runTestWithSetup {
+    fun `updateOutdatedKeys » master keys » allow missing signature`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val key = Signed<CrossSigningKeys, UserId>(
             CrossSigningKeys(
@@ -466,7 +468,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » master keys » ignore when signatures are invalid`() = runTestWithSetup {
+    fun `updateOutdatedKeys » master keys » ignore when signatures are invalid`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val invalidKey = Signed(
             CrossSigningKeys(
@@ -493,7 +495,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » master keys » add master key`() = runTestWithSetup {
+    fun `updateOutdatedKeys » master keys » add master key`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val key = Signed<CrossSigningKeys, UserId>(
             CrossSigningKeys(
@@ -522,7 +524,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » self signing keys » ignore when signatures are invalid`() = runTestWithSetup {
+    fun `updateOutdatedKeys » self signing keys » ignore when signatures are invalid`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val invalidKey = Signed(
             CrossSigningKeys(
@@ -549,7 +551,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » self signing keys » add self signing key`() = runTestWithSetup {
+    fun `updateOutdatedKeys » self signing keys » add self signing key`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val key = Signed<CrossSigningKeys, UserId>(
             CrossSigningKeys(
@@ -578,7 +580,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » self signing keys » replace self signing key`() = runTestWithSetup {
+    fun `updateOutdatedKeys » self signing keys » replace self signing key`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val key = Signed<CrossSigningKeys, UserId>(
             CrossSigningKeys(
@@ -615,7 +617,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » user signing keys » ignore when signatures are invalid`() = runTestWithSetup {
+    fun `updateOutdatedKeys » user signing keys » ignore when signatures are invalid`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val invalidKey = Signed(
             CrossSigningKeys(
@@ -641,7 +643,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » user signing keys » add user signing key`() = runTestWithSetup {
+    fun `updateOutdatedKeys » user signing keys » add user signing key`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val key = Signed<CrossSigningKeys, UserId>(
             CrossSigningKeys(
@@ -669,7 +671,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedKeys » user signing keys » replace user signing key`() = runTestWithSetup {
+    fun `updateOutdatedKeys » user signing keys » replace user signing key`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         val key = Signed<CrossSigningKeys, UserId>(
             CrossSigningKeys(
@@ -705,7 +707,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedkey » device keys » update outdated device keys`() = runTestWithSetup {
+    fun `updateOutdatedkey » device keys » update outdated device keys`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         var call = 0
         apiConfig.endpoints {
@@ -757,7 +759,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `updateOutdatedkey » device keys » look for encrypted room where the user participates and notify megolm sessions about new devices`() =
-        runTestWithSetup {
+        runTest {
             currentSyncState.value = SyncState.RUNNING
             apiConfig.endpoints {
                 matrixJsonEndpoint(GetKeys()) {
@@ -857,7 +859,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
 
     @Test
     fun `updateOutdatedkey » device keys » look for encrypted room where the user participates and reset megolm sessions when removed devices`() =
-        runTestWithSetup {
+        runTest {
             currentSyncState.value = SyncState.RUNNING
             keyStore.updateDeviceKeys(alice) {
                 mapOf(
@@ -890,7 +892,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     private fun markMasterKeysAsNotAllDeviceKeysCrossSigned(
         levelBefore: KeySignatureTrustLevel,
         expectedVerified: Boolean
-    ) = runTestWithSetup {
+    ) = runTest {
         currentSyncState.value = SyncState.RUNNING
         currentSyncState.value = SyncState.RUNNING
         currentSyncState.value = SyncState.RUNNING
@@ -935,7 +937,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     fun `updateOutdatedkey » device keys » master key is present » at least one device key is not cross signed » mark master key as NotAllDeviceKeysCrossSigned » levelBefore=CrossSigned false expectedVerified=false`() =
         markMasterKeysAsNotAllDeviceKeysCrossSigned(KeySignatureTrustLevel.CrossSigned(false), false)
 
-    private fun keepTrustLevel(levelBefore: KeySignatureTrustLevel) = runTestWithSetup {
+    private fun keepTrustLevel(levelBefore: KeySignatureTrustLevel) = runTest {
         currentSyncState.value = SyncState.RUNNING
         apiConfig.endpoints {
             matrixJsonEndpoint(GetKeys()) {
@@ -1002,7 +1004,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     )
 
     @Test
-    fun `updateOutdatedkey » device keys » master key is present » all device keys are cross signed » do nothing when his trust level is CrossSigned`() = runTestWithSetup {
+    fun `updateOutdatedkey » device keys » master key is present » all device keys are cross signed » do nothing when his trust level is CrossSigned`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         apiConfig.endpoints {
             matrixJsonEndpoint(GetKeys()) {
@@ -1030,7 +1032,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedkey » device keys » manipulation of » signature`() = runTestWithSetup {
+    fun `updateOutdatedkey » device keys » manipulation of » signature`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         signServiceMock.returnVerify = VerifyResult.Invalid("")
         apiConfig.endpoints {
@@ -1048,7 +1050,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedkey » device keys » manipulation of » userId`() = runTestWithSetup {
+    fun `updateOutdatedkey » device keys » manipulation of » userId`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         apiConfig.endpoints {
             matrixJsonEndpoint(GetKeys()) {
@@ -1065,7 +1067,7 @@ class OutdatedKeysHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `updateOutdatedkey » device keys » manipulation of » deviceId`() = runTestWithSetup {
+    fun `updateOutdatedkey » device keys » manipulation of » deviceId`() = runTest {
         currentSyncState.value = SyncState.RUNNING
         apiConfig.endpoints {
             matrixJsonEndpoint(GetKeys()) {

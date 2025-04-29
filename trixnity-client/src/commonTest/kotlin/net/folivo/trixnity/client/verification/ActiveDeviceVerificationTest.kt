@@ -6,14 +6,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
-import net.folivo.trixnity.client.*
+import net.folivo.trixnity.client.getInMemoryKeyStore
+import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.mocks.KeyTrustServiceMock
 import net.folivo.trixnity.client.mocks.OlmDecrypterMock
 import net.folivo.trixnity.client.mocks.OlmEncryptionServiceMock
-import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClientImpl
 import net.folivo.trixnity.clientserverapi.client.startOnce
 import net.folivo.trixnity.clientserverapi.model.sync.Sync
 import net.folivo.trixnity.clientserverapi.model.users.SendToDevice
@@ -33,7 +31,9 @@ import net.folivo.trixnity.core.model.keys.keysOf
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService.EncryptOlmError
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.olm.OlmLibraryException
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -41,33 +41,28 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ActiveDeviceVerificationTest : TrixnityBaseTest() {
-    
+class ActiveDeviceVerificationTest : TrixnityBaseTest2() {
+
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"
     private val bob = UserId("bob", "server")
     private val bobDevice = "BBBBBB"
 
-    private val testScope = TestScope()
-    
     private val json = createMatrixEventJson()
-    
+
     private val olmDecrypterMock = OlmDecrypterMock()
     private val olmEncryptionServiceMock = OlmEncryptionServiceMock()
-    
-    private val keyStore = deferredLazy { testScope.getInMemoryKeyStore() }
 
-    private val apiConfig: PortableMockEngineConfig
-    private val api: MatrixClientServerApiClientImpl
-    
-    init {
-        val (newApi, newApiConfig) = testScope.mockMatrixClientServerApiClient(json)
-        apiConfig = newApiConfig
-        api = newApi
-    }
+    private val keyStore = getInMemoryKeyStore()
+
+    private val apiConfig = PortableMockEngineConfig()
+    private val api = mockMatrixClientServerApiClient(
+        config = apiConfig,
+        json = json
+    )
 
     @Test
-    fun `handle verification step`() = testScope.runTest {
+    fun `handle verification step`() = runTest {
         val cancelEvent = VerificationCancelEventContent(User, "u", null, "t")
         apiConfig.endpoints {
             matrixJsonEndpoint(Sync()) {
@@ -83,9 +78,9 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
         val result = cut.state.first { it is ActiveVerificationState.Cancel }
         result shouldBe ActiveVerificationState.Cancel(cancelEvent, false)
     }
-    
+
     @Test
-    fun `handle cancel verification step before theirDeviceId is known`() = testScope.runTest {
+    fun `handle cancel verification step before theirDeviceId is known`() = runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -112,8 +107,8 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             olmDecrypter = olmDecrypterMock,
             olmEncryptionService = olmEncryptionServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            keyStore = keyStore.await(),
-            clock = TestClock(),
+            keyStore = keyStore,
+            clock = testClock,
         )
         cut.startLifecycle(this)
         cut.cancel()
@@ -133,9 +128,9 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             )
         )
     }
-    
+
     @Test
-    fun `handle encrypted verification step`() = testScope.runTest {
+    fun `handle encrypted verification step`() = runTest {
         val cut = createCut()
         cut.startLifecycle(this)
         val cancelEvent = VerificationCancelEventContent(User, "u", null, "t")
@@ -153,9 +148,9 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
         val result = cut.state.first { it is ActiveVerificationState.Cancel }
         result shouldBe ActiveVerificationState.Cancel(cancelEvent, false)
     }
-    
+
     @Test
-    fun `send verification step and encrypt it`() = testScope.runTest {
+    fun `send verification step and encrypt it`() = runTest {
         val encrypted = OlmEncryptedToDeviceEventContent(
             ciphertext = mapOf(),
             senderKey = Curve25519KeyValue("key")
@@ -180,7 +175,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `send verification step and use unencrypted when encrypt failed`() = testScope.runTest {
+    fun `send verification step and use unencrypted when encrypt failed`() = runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         apiConfig.endpoints {
             matrixJsonEndpoint(
@@ -202,7 +197,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `stop lifecycle when cancelled`() = testScope.runTest {
+    fun `stop lifecycle when cancelled`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(Sync()) {
                 Sync.Response(
@@ -223,7 +218,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `stop lifecycle when timed out`() = testScope.runTest {
+    fun `stop lifecycle when timed out`() = runTest {
         val encrypted = OlmEncryptedToDeviceEventContent(
             ciphertext = mapOf(),
             senderKey = Curve25519KeyValue("key")
@@ -234,12 +229,12 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
                 SendToDevice("m.room.encrypted", "*"),
             ) { }
         }
-        val cut = createCut(TestClock().now() - 9.9.minutes)
+        val cut = createCut(testClock.now() - 9.9.minutes)
         cut.startLifecycle(this)
     }
-    
+
     @Test
-    fun `cancel request from other devices`() = testScope.runTest {
+    fun `cancel request from other devices`() = runTest {
         var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
         val readyEvent = VerificationReadyEventContent("ALICE_1", setOf(Sas), null, "t")
         apiConfig.endpoints {
@@ -280,8 +275,8 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             olmDecrypter = olmDecrypterMock,
             olmEncryptionService = olmEncryptionServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            keyStore = keyStore.await(),
-            clock = TestClock(),
+            keyStore = keyStore,
+            clock = testClock,
         )
         cut.startLifecycle(this)
         api.sync.startOnce().getOrThrow()
@@ -305,7 +300,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
         )
     }
 
-    private suspend fun TestScope.createCut(timestamp: Instant = TestClock().now()) : ActiveDeviceVerificationImpl =
+    private fun TestScope.createCut(timestamp: Instant = testClock.now()): ActiveDeviceVerificationImpl =
         ActiveDeviceVerificationImpl(
             request = VerificationRequestToDeviceEventContent(
                 bobDevice,
@@ -323,7 +318,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             olmDecrypter = olmDecrypterMock,
             olmEncryptionService = olmEncryptionServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            keyStore = keyStore.await(),
-            clock = TestClock(),
+            keyStore = keyStore,
+            clock = testClock,
         )
 }

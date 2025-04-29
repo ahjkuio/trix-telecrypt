@@ -2,20 +2,17 @@ package net.folivo.trixnity.client.store
 
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.mocks.RepositoryTransactionManagerMock
 import net.folivo.trixnity.client.store.cache.ObservableCacheStatisticCollector
 import net.folivo.trixnity.client.store.repository.AccountRepository
 import net.folivo.trixnity.client.store.repository.InMemoryAccountRepository
 import net.folivo.trixnity.core.model.UserId
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class AccountStoreTest : TrixnityBaseTest() {
-
-    private val testScope = TestScope()
+class AccountStoreTest : TrixnityBaseTest2() {
 
     private val repository = InMemoryAccountRepository() as AccountRepository
     private val cut = AccountStore(
@@ -23,11 +20,11 @@ class AccountStoreTest : TrixnityBaseTest() {
         RepositoryTransactionManagerMock(),
         ObservableCacheStatisticCollector(),
         testScope.backgroundScope,
-        testScope.TestClock(),
+        testScope.testClock,
     )
 
     @Test
-    fun `init » load values from database`() = testScope.runTest {
+    fun `init » load values from database`() = runTest {
         repository.save(
             1, Account(
                 olmPickleKey = "",

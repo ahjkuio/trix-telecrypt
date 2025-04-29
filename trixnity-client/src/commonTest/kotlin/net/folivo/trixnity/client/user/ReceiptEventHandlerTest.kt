@@ -3,9 +3,6 @@ package net.folivo.trixnity.client.user
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.deferredLazy
 import net.folivo.trixnity.client.getInMemoryRoomUserStore
 import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.mocks.TransactionManagerMock
@@ -18,10 +15,11 @@ import net.folivo.trixnity.core.model.events.m.ReceiptEventContent
 import net.folivo.trixnity.core.model.events.m.ReceiptEventContent.Receipt
 import net.folivo.trixnity.core.model.events.m.ReceiptType
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class ReceiptEventHandlerTest : TrixnityBaseTest() {
+class ReceiptEventHandlerTest : TrixnityBaseTest2() {
 
     private val room = RoomId("room", "localhost")
     private val alice = UserId("alice", "localhost")
@@ -29,16 +27,13 @@ class ReceiptEventHandlerTest : TrixnityBaseTest() {
 
     private val json = createMatrixEventJson()
 
-    private val testScope = TestScope()
+    private val roomUserStore = getInMemoryRoomUserStore()
+    private val cut = ReceiptEventHandler(
+        mockMatrixClientServerApiClient(json = json),
+        roomUserStore,
+        TransactionManagerMock(),
+    )
 
-    private val roomUserStore = deferredLazy { testScope.getInMemoryRoomUserStore() }
-    private val cut = deferredLazy {
-        ReceiptEventHandler(
-            testScope.mockMatrixClientServerApiClient(json).first,
-            roomUserStore(),
-            TransactionManagerMock(),
-        )
-    }
 
     private fun roomUserReceipts(
         roomId: RoomId,
@@ -51,9 +46,9 @@ class ReceiptEventHandlerTest : TrixnityBaseTest() {
     )
 
     @Test
-    fun `setReadReceipts » do nothing when the user in the receipt could not be found`() = testScope.runTest {
+    fun `setReadReceipts » do nothing when the user in the receipt could not be found`() = runTest {
         val existingRoomUser = roomUserReceipts(room, alice)
-        roomUserStore().updateReceipts(alice, room) { existingRoomUser }
+        roomUserStore.updateReceipts(alice, room) { existingRoomUser }
         val event = EphemeralEvent(
             ReceiptEventContent(
                 events = mapOf(
@@ -66,16 +61,16 @@ class ReceiptEventHandlerTest : TrixnityBaseTest() {
             ),
             roomId = room,
         )
-        cut().setReadReceipts(listOf(event))
+        cut.setReadReceipts(listOf(event))
 
-        roomUserStore().getReceipts(alice, room).first() shouldBeSameInstanceAs existingRoomUser
+        roomUserStore.getReceipts(alice, room).first() shouldBeSameInstanceAs existingRoomUser
     }
 
     @Test
-    fun `setReadReceipts » do store receipts from unknown users`() = testScope.runTest {
+    fun `setReadReceipts » do store receipts from unknown users`() = runTest {
         val existingRoomUser = roomUserReceipts(room, alice)
         val unknownUserId = UserId("unknownUser", "localhost")
-        roomUserStore().updateReceipts(alice, room) { existingRoomUser }
+        roomUserStore.updateReceipts(alice, room) { existingRoomUser }
         val event = EphemeralEvent(
             ReceiptEventContent(
                 events = mapOf(
@@ -88,20 +83,20 @@ class ReceiptEventHandlerTest : TrixnityBaseTest() {
             ),
             roomId = room,
         )
-        cut().setReadReceipts(listOf(event))
+        cut.setReadReceipts(listOf(event))
 
-        roomUserStore().getReceipts(unknownUserId, room).first()?.receipts shouldBe
+        roomUserStore.getReceipts(unknownUserId, room).first()?.receipts shouldBe
                 mapOf(ReceiptType.Unknown("awesome") to RoomUserReceipts.Receipt(EventId("eventId"), Receipt(0L)))
     }
 
     @Test
     fun `setReadReceipts » set the last read message for a user with no existing receipts in this room`() =
-        testScope.runTest {
+        runTest {
             val eventId1 = EventId("eventId1")
             val eventId2 = EventId("eventId2")
             val aliceRoomUser = roomUserReceipts(room, alice)
             val bobRoomUser = roomUserReceipts(room, alice)
-            roomUserStore().apply {
+            roomUserStore.apply {
                 updateReceipts(alice, room) { aliceRoomUser }
                 updateReceipts(bob, room) { bobRoomUser }
             }
@@ -126,17 +121,17 @@ class ReceiptEventHandlerTest : TrixnityBaseTest() {
                 ),
                 roomId = room,
             )
-            cut().setReadReceipts(listOf(event))
+            cut.setReadReceipts(listOf(event))
 
-            roomUserStore().getReceipts(alice, room).first()?.receipts?.get(ReceiptType.Read) shouldBe
+            roomUserStore.getReceipts(alice, room).first()?.receipts?.get(ReceiptType.Read) shouldBe
                     RoomUserReceipts.Receipt(eventId2, Receipt(2L))
-            roomUserStore().getReceipts(bob, room).first()?.receipts?.get(ReceiptType.Read) shouldBe
+            roomUserStore.getReceipts(bob, room).first()?.receipts?.get(ReceiptType.Read) shouldBe
                     RoomUserReceipts.Receipt(eventId1, Receipt(24L))
         }
 
     @Test
     fun `setReadReceipts » replace the last read message of a user when a new last message is received`() =
-        testScope.runTest {
+        runTest {
             val existingEventId = EventId("existingEvent")
             val existingRoomUser = roomUserReceipts(
                 room, alice, receipts = mapOf(
@@ -146,7 +141,7 @@ class ReceiptEventHandlerTest : TrixnityBaseTest() {
                     )
                 )
             )
-            roomUserStore().updateReceipts(alice, room) { existingRoomUser }
+            roomUserStore.updateReceipts(alice, room) { existingRoomUser }
             val eventId = EventId("eventId")
             val event = EphemeralEvent(
                 ReceiptEventContent(
@@ -160,8 +155,8 @@ class ReceiptEventHandlerTest : TrixnityBaseTest() {
                 ),
                 roomId = room,
             )
-            cut().setReadReceipts(listOf(event))
-            roomUserStore().getReceipts(alice, room).first()?.receipts?.get(ReceiptType.Read) shouldBe
+            cut.setReadReceipts(listOf(event))
+            roomUserStore.getReceipts(alice, room).first()?.receipts?.get(ReceiptType.Read) shouldBe
                     RoomUserReceipts.Receipt(eventId, Receipt(3L))
         }
 

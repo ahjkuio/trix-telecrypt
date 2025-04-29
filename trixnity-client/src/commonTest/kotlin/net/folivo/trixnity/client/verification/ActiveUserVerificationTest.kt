@@ -10,10 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
-import net.folivo.trixnity.client.TestClock
-import net.folivo.trixnity.client.deferredLazy
 import net.folivo.trixnity.client.getInMemoryKeyStore
 import net.folivo.trixnity.client.mocks.KeyTrustServiceMock
 import net.folivo.trixnity.client.mocks.RoomServiceMock
@@ -35,12 +32,14 @@ import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent.VerificationRequest
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ActiveUserVerificationTest : TrixnityBaseTest() {
+class ActiveUserVerificationTest : TrixnityBaseTest2() {
 
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"
@@ -66,16 +65,10 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
         gap = null
     )
 
-    private val testScope = TestScope()
-
-    private val keyStore = deferredLazy {
-        testScope.getInMemoryKeyStore()
-    }
-
-    private fun runTestWithScope(block: suspend TestScope.() -> Unit) = testScope.runTest { block() }
+    private val keyStore = getInMemoryKeyStore()
 
     @Test
-    fun `handle verification step`() = runTestWithScope {
+    fun `handle verification step`() = runTest {
         val cancelEvent = VerificationCancelEventContent(User, "u", relatesTo, null)
 
         roomServiceMock.returnGetTimelineEvent = MutableStateFlow(requestTimelineEvent)
@@ -129,7 +122,7 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `handle encrypted verification step`() = runTestWithScope {
+    fun `handle encrypted verification step`() = runTest {
         val cancelEvent = VerificationCancelEventContent(User, "u", relatesTo, null)
         val cancelFlow = MutableStateFlow(
             TimelineEvent(
@@ -202,7 +195,7 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `send verification step`() = runTestWithScope {
+    fun `send verification step`() = runTest {
         roomServiceMock.returnGetTimelineEvent = flowOf()
         val cut = createCut()
         cut.startLifecycle(this)
@@ -212,7 +205,7 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `stop lifecycle when cancelled`() = runTestWithScope {
+    fun `stop lifecycle when cancelled`() = runTest {
         roomServiceMock.returnGetTimelineEvent = MutableStateFlow(requestTimelineEvent)
         roomServiceMock.returnGetTimelineEvents = flowOf(
             MutableStateFlow(
@@ -230,14 +223,14 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `stop lifecycle when timed out`() = runTestWithScope {
+    fun `stop lifecycle when timed out`() = runTest {
         roomServiceMock.returnGetTimelineEvent = flowOf()
-        val cut = createCut(TestClock().now() - 9.9.minutes)
+        val cut = createCut(testClock.now() - 9.9.minutes)
         cut.startLifecycle(this)
     }
 
     @Test
-    fun `set state to AcceptedByOtherDevice when request accepted by other device`() = runTestWithScope {
+    fun `set state to AcceptedByOtherDevice when request accepted by other device`() = runTest {
         roomServiceMock.returnGetTimelineEvent = MutableStateFlow(requestTimelineEvent)
         roomServiceMock.returnGetTimelineEvents = flowOf(
             MutableStateFlow(
@@ -266,10 +259,10 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
             roomId = roomId,
             supportedMethods = setOf(Sas),
             json = json,
-            keyStore = keyStore.await(),
+            keyStore = keyStore,
             room = roomServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            clock = TestClock(),
+            clock = testClock,
         )
         cut.startLifecycle(this)
         cut.state.first { it == AcceptedByOtherDevice } shouldBe AcceptedByOtherDevice
@@ -277,7 +270,7 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `set state to Undefined when request accepted by own device but state does not match`() = runTestWithScope {
+    fun `set state to Undefined when request accepted by own device but state does not match`() = runTest {
         roomServiceMock.returnGetTimelineEvent = MutableStateFlow(requestTimelineEvent)
         roomServiceMock.returnGetTimelineEvents = flowOf(
             MutableStateFlow(
@@ -306,17 +299,17 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
             roomId = roomId,
             supportedMethods = setOf(Sas),
             json = json,
-            keyStore = keyStore.await(),
+            keyStore = keyStore,
             room = roomServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            clock = TestClock(),
+            clock = testClock,
         )
         cut.startLifecycle(this)
         cut.state.first { it == Undefined } shouldBe Undefined
         cut.cancel()
     }
 
-    private suspend fun TestScope.createCut(timestamp: Instant = TestClock().now()): ActiveUserVerificationImpl =
+    private fun TestScope.createCut(timestamp: Instant = testClock.now()): ActiveUserVerificationImpl =
         ActiveUserVerificationImpl(
             request = VerificationRequest(aliceDevice, bob, setOf(Sas)),
             requestIsFromOurOwn = true,
@@ -329,9 +322,9 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
             roomId = roomId,
             supportedMethods = setOf(Sas),
             json = json,
-            keyStore = keyStore.await(),
+            keyStore = keyStore,
             room = roomServiceMock,
             keyTrust = KeyTrustServiceMock(),
-            clock = TestClock(),
+            clock = testClock,
         )
 }

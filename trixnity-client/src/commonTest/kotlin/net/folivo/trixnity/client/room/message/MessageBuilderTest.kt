@@ -7,7 +7,6 @@ import io.ktor.http.ContentType.Video.MP4
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import net.folivo.trixnity.client.BaseTest
 import net.folivo.trixnity.client.mocks.MediaServiceMock
 import net.folivo.trixnity.client.mocks.RoomServiceMock
 import net.folivo.trixnity.client.store.Room
@@ -20,10 +19,12 @@ import net.folivo.trixnity.core.model.events.m.Mentions
 import net.folivo.trixnity.core.model.events.m.ReactionEventContent
 import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.room.*
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.utils.toByteArrayFlow
 import kotlin.test.Test
 
-class MessageBuilderTest : BaseTest() {
+class MessageBuilderTest : TrixnityBaseTest2() {
 
     private val ownUserId = UserId("me", "server")
     private val encryptedRoom = RoomId("encryptedRoom", "server")
@@ -58,7 +59,7 @@ class MessageBuilderTest : BaseTest() {
 
 
     @Test
-    fun `build » call builder and return content`() = runTestWithSetup {
+    fun `build » call builder and return content`() = runTest {
         val eventContent = RoomMessageEventContent.TextBased.Text("")
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             relatesTo = RelatesTo.Replace(EventId("other"), null)
@@ -69,10 +70,10 @@ class MessageBuilderTest : BaseTest() {
         } shouldBe eventContent
     }
 
-    val replaceEventContent = RoomMessageEventContent.TextBased.Text("")
+    private val replaceEventContent = RoomMessageEventContent.TextBased.Text("")
 
     @Test
-    fun `replace » create create replace relation`() = runTestWithSetup {
+    fun `replace » create create replace relation`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             replace(timelineEvent(EventId("bla")))
             contentBuilder = {
@@ -82,10 +83,10 @@ class MessageBuilderTest : BaseTest() {
         } shouldBe replaceEventContent
     }
 
-    val replyEventContent = RoomMessageEventContent.TextBased.Text("")
+    private val replyEventContent = RoomMessageEventContent.TextBased.Text("")
 
     @Test
-    fun `reply » create reply relation`() = runTestWithSetup {
+    fun `reply » create reply relation`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             reply(timelineEvent(EventId("bla")))
             contentBuilder = {
@@ -96,7 +97,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `reply » create thread aware reply`() = runTestWithSetup {
+    fun `reply » create thread aware reply`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             reply(timelineEvent(EventId("bla"), RelatesTo.Thread(EventId("root"))))
             contentBuilder = {
@@ -107,10 +108,10 @@ class MessageBuilderTest : BaseTest() {
     }
 
 
-    val threadEventContent = RoomMessageEventContent.TextBased.Text("")
+    private val threadEventContent = RoomMessageEventContent.TextBased.Text("")
 
     @Test
-    fun `thread » create thread relation`() = runTestWithSetup {
+    fun `thread » create thread relation`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             thread(timelineEvent(EventId("bla"), RelatesTo.Thread(EventId("root"))))
             contentBuilder = {
@@ -121,7 +122,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `thread » create thread relation from root`() = runTestWithSetup {
+    fun `thread » create thread relation from root`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             thread(timelineEvent(EventId("bla")))
             contentBuilder = {
@@ -132,7 +133,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `thread » create thread relation as reply`() = runTestWithSetup {
+    fun `thread » create thread relation as reply`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             thread(timelineEvent(EventId("bla"), RelatesTo.Thread(EventId("root"))), true)
             contentBuilder = {
@@ -143,7 +144,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `thread » create thread relation from root as reply`() = runTestWithSetup {
+    fun `thread » create thread relation from root as reply`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             thread(timelineEvent(EventId("bla")), true)
             contentBuilder = {
@@ -155,17 +156,17 @@ class MessageBuilderTest : BaseTest() {
 
 
     @Test
-    fun `react » react`() = runTestWithSetup {
+    fun `react » react`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             react(EventId("bla"), "👍")
         } shouldBe ReactionEventContent(RelatesTo.Annotation(EventId("bla"), "👍"))
     }
 
 
-    val mentionsEventContent = RoomMessageEventContent.TextBased.Text("")
+    private val mentionsEventContent = RoomMessageEventContent.TextBased.Text("")
 
     @Test
-    fun `mentions » add mention`() = runTestWithSetup {
+    fun `mentions » add mention`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             mentions(UserId("bla"), room = true)
             contentBuilder = {
@@ -177,7 +178,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `mentions » replace old mention`() = runTestWithSetup {
+    fun `mentions » replace old mention`() = runTest {
         roomService.returnGetTimelineEvent = flowOf(
             timelineEvent(EventId("bla"), mentions = Mentions(setOf(UserId("1"), UserId("2"))))
         )
@@ -193,7 +194,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `mentions » add mention on reply`() = runTestWithSetup {
+    fun `mentions » add mention on reply`() = runTest {
         roomService.returnGetTimelineEvent = flowOf(
             timelineEvent(EventId("bla"), mentions = Mentions(setOf(UserId("1"))))
         )
@@ -209,7 +210,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `mentions » remove own mention`() = runTestWithSetup {
+    fun `mentions » remove own mention`() = runTest {
         roomService.returnGetTimelineEvent = flowOf(
             timelineEvent(EventId("bla"), mentions = Mentions(setOf(UserId("1"))))
         )
@@ -225,14 +226,14 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `text » create text`() = runTestWithSetup {
+    fun `text » create text`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             text(body = "body", format = "format", formattedBody = "formatted_body")
         } shouldBe RoomMessageEventContent.TextBased.Text("body", "format", "formatted_body", mentions = Mentions())
     }
 
     @Test
-    fun `text » create fallback text on replace`() = runTestWithSetup {
+    fun `text » create fallback text on replace`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             replace(timelineEvent(EventId("bla")))
             text(body = "body", format = "format", formattedBody = "formatted_body")
@@ -249,7 +250,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `text » create fallback text on reply`() = runTestWithSetup {
+    fun `text » create fallback text on reply`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             reply(timelineEvent(EventId("bla")))
             text(body = "body", format = "format", formattedBody = "formatted_body")
@@ -278,7 +279,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `text » not nest fallback text on reply`() = runTestWithSetup {
+    fun `text » not nest fallback text on reply`() = runTest {
         roomService.returnGetTimelineEvent = flowOf(
             TimelineEvent(
                 event = MessageEvent(
@@ -330,7 +331,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `text » not nest fallback text on rich reply`() = runTestWithSetup {
+    fun `text » not nest fallback text on rich reply`() = runTest {
         roomService.returnGetTimelineEvent = flowOf(
             TimelineEvent(
                 event = MessageEvent(
@@ -394,7 +395,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `text » create fallback text on thread`() = runTestWithSetup {
+    fun `text » create fallback text on thread`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             thread(timelineEvent(EventId("bla")))
             text(body = "body", format = "format", formattedBody = "formatted_body")
@@ -418,7 +419,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `text » create fallback text on reply to image`() = runTestWithSetup {
+    fun `text » create fallback text on reply to image`() = runTest {
         roomService.returnGetTimelineEvent = flowOf(
             TimelineEvent(
                 event = MessageEvent(
@@ -460,7 +461,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `text » notice » create notice`() = runTestWithSetup {
+    fun `text » notice » create notice`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             notice(body = "body", format = "format", formattedBody = "formatted_body")
         } shouldBe RoomMessageEventContent.TextBased.Notice(
@@ -472,7 +473,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `emote » create emote`() = runTestWithSetup {
+    fun `emote » create emote`() = runTest {
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {
             emote(body = "body", format = "format", formattedBody = "formatted_body")
         } shouldBe RoomMessageEventContent.TextBased.Emote(
@@ -485,7 +486,7 @@ class MessageBuilderTest : BaseTest() {
 
 
     @Test
-    fun `image » create image and thumbnail`() = runTestWithSetup {
+    fun `image » create image and thumbnail`() = runTest {
         val thumbnailInfo = ThumbnailInfo()
         mediaService.returnPrepareUploadMedia.add("mediaCacheUrl")
         mediaService.returnPrepareUploadMedia.add("thumbnailCacheUrl")
@@ -513,7 +514,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `image » create encrypted image and thumbnail`() = runTestWithSetup {
+    fun `image » create encrypted image and thumbnail`() = runTest {
         val thumbnailInfo = ThumbnailInfo()
         val encryptedFile = EncryptedFile("", EncryptedFile.JWK(""), "", mapOf())
         val encryptedThumbnail = EncryptedFile("", EncryptedFile.JWK(""), "", mapOf())
@@ -544,7 +545,7 @@ class MessageBuilderTest : BaseTest() {
 
 
     @Test
-    fun `file » create file and thumbnail`() = runTestWithSetup {
+    fun `file » create file and thumbnail`() = runTest {
         val thumbnailInfo = ThumbnailInfo()
         mediaService.returnPrepareUploadMedia.add("mediaCacheUrl")
         mediaService.returnPrepareUploadMedia.add("thumbnailCacheUrl")
@@ -569,7 +570,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `file » create encrypted file and thumbnail`() = runTestWithSetup {
+    fun `file » create encrypted file and thumbnail`() = runTest {
         val thumbnailInfo = ThumbnailInfo()
         val encryptedFile = EncryptedFile("", EncryptedFile.JWK(""), "", mapOf())
         val encryptedThumbnail = EncryptedFile("", EncryptedFile.JWK(""), "", mapOf())
@@ -596,7 +597,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `video » create video and thumbnail`() = runTestWithSetup {
+    fun `video » create video and thumbnail`() = runTest {
         val thumbnailInfo = ThumbnailInfo()
         mediaService.returnPrepareUploadMedia.add("mediaCacheUrl")
         mediaService.returnPrepareUploadMedia.add("thumbnailCacheUrl")
@@ -625,7 +626,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `video » create encrypted video and thumbnail`() = runTestWithSetup {
+    fun `video » create encrypted video and thumbnail`() = runTest {
         val thumbnailInfo = ThumbnailInfo()
         val encryptedFile = EncryptedFile("", EncryptedFile.JWK(""), "", mapOf())
         val encryptedThumbnail = EncryptedFile("", EncryptedFile.JWK(""), "", mapOf())
@@ -656,7 +657,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `audio » create audio`() = runTestWithSetup {
+    fun `audio » create audio`() = runTest {
         mediaService.returnPrepareUploadMedia.add("mediaCacheUrl")
         MessageBuilder(unencryptedRoom, roomService, mediaService, ownUserId).build {
             audio(
@@ -676,7 +677,7 @@ class MessageBuilderTest : BaseTest() {
     }
 
     @Test
-    fun `audio » create encrypted audio`() = runTestWithSetup {
+    fun `audio » create encrypted audio`() = runTest {
         val encryptedFile = EncryptedFile("", EncryptedFile.JWK(""), "", mapOf())
         mediaService.returnPrepareUploadEncryptedMedia.add(encryptedFile)
         MessageBuilder(encryptedRoom, roomService, mediaService, ownUserId).build {

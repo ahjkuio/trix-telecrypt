@@ -2,7 +2,8 @@ package net.folivo.trixnity.client.notification
 
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,8 +25,11 @@ import net.folivo.trixnity.core.model.events.ClientEvent.StrippedStateEvent
 import net.folivo.trixnity.core.model.events.MessageEventContent
 import net.folivo.trixnity.core.model.events.idOrNull
 import net.folivo.trixnity.core.model.events.m.PushRulesEventContent
-import net.folivo.trixnity.core.model.events.m.room.*
 import net.folivo.trixnity.core.model.events.m.room.EncryptedMessageEventContent.MegolmEncryptedMessageEventContent
+import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
+import net.folivo.trixnity.core.model.events.m.room.Membership
+import net.folivo.trixnity.core.model.events.m.room.PowerLevelsEventContent
+import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.push.PushAction.Notify
@@ -33,25 +37,25 @@ import net.folivo.trixnity.core.model.push.PushCondition
 import net.folivo.trixnity.core.model.push.PushRule
 import net.folivo.trixnity.core.model.push.PushRuleSet
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class NotificationServiceTest : BaseTest() {
+class NotificationServiceTest : TrixnityBaseTest2() {
 
-    private val roomStore = getInMemoryRoomStore().apply {
-        scheduleSetup { update(roomId) { Room(roomId) } }
-    }
+    private val roomStore = getInMemoryRoomStore { update(roomId) { Room(roomId) } }
     private val roomStateStore = getInMemoryRoomStateStore()
     private val roomUserStore = getInMemoryRoomUserStore()
     private val globalAccountDataStore = getInMemoryGlobalAccountDataStore()
-    
+
     private val json = createMatrixEventJson()
     private val apiConfig = PortableMockEngineConfig()
     private val api = mockMatrixClientServerApiClient(apiConfig, json)
-    
+
     private val room = RoomServiceMock()
 
     private val roomId = RoomId("room", "localhost")
@@ -73,7 +77,7 @@ class NotificationServiceTest : BaseTest() {
     )
 
     @Test
-    fun `getNotifications » wait for sync to be started or running`() = runTestWithSetup {
+    fun `getNotifications » wait for sync to be started or running`() = runTest {
         currentSyncState.value = SyncState.INITIAL_SYNC
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -114,7 +118,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » do nothing when no events`() = runTestWithSetup {
+    fun `getNotifications » do nothing when no events`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(Sync(timeout = 0)) {
                 Sync.Response("next")
@@ -126,7 +130,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » notify on invite`() = runTestWithSetup {
+    fun `getNotifications » notify on invite`() = runTest {
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
                 pushRules(
@@ -174,14 +178,15 @@ class NotificationServiceTest : BaseTest() {
     )
 
     @Test
-    fun `getNotification » new timeline events » check push rules and notify`() = runTestWithSetup {
+    fun `getNotification » new timeline events » check push rules and notify`() = runTest {
         newTimelineEventsSetup()
         checkNotifications {
             it.first() shouldBe Notification(newTimelineEvent.event, setOf(Notify))
         }
     }
+
     @Test
-    fun `getNotification » new timeline events » have correct order`() = runTestWithSetup {
+    fun `getNotification » new timeline events » have correct order`() = runTest {
         newTimelineEventsSetup()
         val timelineEvents = (0..99).map {
             messageEventWithContent(
@@ -192,12 +197,13 @@ class NotificationServiceTest : BaseTest() {
         }
         room.returnGetTimelineEventsOnce = timelineEvents.asFlow()
 
-        checkNotifications {
-            it.take(100).toList() shouldBe timelineEvents.map { Notification(it.event, setOf(Notify)) }
+        checkNotifications { notifications ->
+            notifications.take(100).toList() shouldBe timelineEvents.map { Notification(it.event, setOf(Notify)) }
         }
     }
+
     @Test
-    fun `getNotification » new timeline events » not notify on own messages`() = runTestWithSetup {
+    fun `getNotification » new timeline events » not notify on own messages`() = runTest {
         newTimelineEventsSetup()
         val timelineEvents = (0..9).map {
             messageEventWithContent(
@@ -209,8 +215,8 @@ class NotificationServiceTest : BaseTest() {
         }
         room.returnGetTimelineEventsOnce = timelineEvents.asFlow()
 
-        checkNotifications {
-            it.take(8).toList() shouldBe timelineEvents.drop(1).dropLast(1).map {
+        checkNotifications { notifications ->
+            notifications.take(8).toList() shouldBe timelineEvents.drop(1).dropLast(1).map {
                 Notification(it.event, setOf(Notify))
             }
         }
@@ -225,14 +231,14 @@ class NotificationServiceTest : BaseTest() {
     )
 
     @Test
-    fun `getTimelineEvents » new decrypted timeline events » check push rules and notify`() = runTestWithSetup {
+    fun `getTimelineEvents » new decrypted timeline events » check push rules and notify`() = runTest {
         apiConfig.endpoints {
             matrixJsonEndpoint(Sync(timeout = 0)) {
                 Sync.Response("next")
             }
         }
         room.returnGetTimelineEventsOnce = flowOf(newDecryptedTimelineEvent)
-        
+
         setUser1DisplayName(roomId)
         globalAccountDataStore.save(GlobalAccountDataEvent(pushRules(listOf(pushRuleDisplayName()))))
 
@@ -251,7 +257,7 @@ class NotificationServiceTest : BaseTest() {
     )
 
     @Test
-    fun `getNotifications » push rules » room member count » notify when met`() = runTestWithSetup {
+    fun `getNotifications » push rules » room member count » notify when met`() = runTest {
         roomMemberCountSetup()
         roomStore.update(roomId) {
             Room(roomId, name = RoomDisplayName(summary = RoomSummary(joinedMemberCount = 2)))
@@ -261,8 +267,9 @@ class NotificationServiceTest : BaseTest() {
             it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
         }
     }
+
     @Test
-    fun `getNotifications » push rules » room member count » not notify when not met`() = runTestWithSetup {
+    fun `getNotifications » push rules » room member count » not notify when not met`() = runTest {
         roomMemberCountSetup()
         roomStore.update(roomId) {
             Room(roomId, name = RoomDisplayName(summary = RoomSummary(joinedMemberCount = 1)))
@@ -271,7 +278,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » push rules » permission level » notify when met`() = runTestWithSetup {
+    fun `getNotifications » push rules » permission level » notify when met`() = runTest {
         permissionLevelSetup()
         roomStateStore.save(
             StateEvent(
@@ -291,8 +298,9 @@ class NotificationServiceTest : BaseTest() {
             it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
         }
     }
+
     @Test
-    fun `getNotifications » push rules » permission level » not notify when not met`() = runTestWithSetup {
+    fun `getNotifications » push rules » permission level » not notify when not met`() = runTest {
         permissionLevelSetup()
         roomStateStore.save(
             StateEvent(
@@ -311,7 +319,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » push rules » not notify when push rule disabled`() = runTestWithSetup {
+    fun `getNotifications » push rules » not notify when push rule disabled`() = runTest {
         pushRulesSetup()
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -322,7 +330,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » push rules » multiple conditions » should notify when all conditions match`() = runTestWithSetup {
+    fun `getNotifications » push rules » multiple conditions » should notify when all conditions match`() = runTest {
         pushRulesSetup()
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -335,8 +343,9 @@ class NotificationServiceTest : BaseTest() {
             it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
         }
     }
+
     @Test
-    fun `getNotifications » push rules » multiple conditions » not notify when one condition matches`() = runTestWithSetup {
+    fun `getNotifications » push rules » multiple conditions » not notify when one condition matches`() = runTest {
         pushRulesSetup()
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -347,7 +356,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » push rules » always notify when no conditions`() = runTestWithSetup {
+    fun `getNotifications » push rules » always notify when no conditions`() = runTest {
         pushRulesSetup()
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -358,8 +367,9 @@ class NotificationServiceTest : BaseTest() {
             it.first() shouldBe Notification(pushRulesTimelineEvent.event, setOf(Notify))
         }
     }
+
     @Test
-    fun `getNotifications » push rules » override`() = runTestWithSetup {
+    fun `getNotifications » push rules » override`() = runTest {
         pushRulesSetup()
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -385,7 +395,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » push rules » room push rules » ignore other room's rules`() = runTestWithSetup {
+    fun `getNotifications » push rules » room push rules » ignore other room's rules`() = runTest {
         pushRulesSetup()
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -409,8 +419,9 @@ class NotificationServiceTest : BaseTest() {
 
         checkNoNotification()
     }
+
     @Test
-    fun `getNotifications » push rules » room push rules » consider this room's rule`() = runTestWithSetup {
+    fun `getNotifications » push rules » room push rules » consider this room's rule`() = runTest {
         pushRulesSetup()
         globalAccountDataStore.save(
             GlobalAccountDataEvent(
@@ -438,7 +449,7 @@ class NotificationServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getNotifications » push actions » not notify when action says it`() = runTestWithSetup {
+    fun `getNotifications » push actions » not notify when action says it`() = runTest {
         val timelineEvent = messageEventWithContent(
             roomId, RoomMessageEventContent.TextBased.Text(
                 body = "Hello User1 🦊!"
@@ -458,17 +469,19 @@ class NotificationServiceTest : BaseTest() {
 
 
     @Test
-    fun `getEventProperty » get property from path`() = runTestWithSetup {
+    fun `getEventProperty » get property from path`() = runTest {
         val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b" to JsonPrimitive("value"))))) }
         cut.getEventProperty(input, "a.b") shouldBe JsonPrimitive("value")
     }
+
     @Test
-    fun `getEventProperty » return null when property not found`() = runTestWithSetup {
+    fun `getEventProperty » return null when property not found`() = runTest {
         val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b.c" to JsonPrimitive("value"))))) }
         cut.getEventProperty(input, "a.b.c") shouldBe null
     }
+
     @Test
-    fun `getEventProperty » escape path`() = runTestWithSetup {
+    fun `getEventProperty » escape path`() = runTest {
         val input = lazy { JsonObject(mapOf("a" to JsonObject(mapOf("b.c" to JsonPrimitive("value"))))) }
         cut.getEventProperty(input, "a.b\\.c") shouldBe JsonPrimitive("value")
     }

@@ -48,6 +48,8 @@ kotlin {
 
         commonMain.dependencies {
             implementation(kotlin("test"))
+            api(libs.kotlinx.coroutines.test)
+            api(libs.kotlinx.datetime)
             api(libs.oshai.logging)
         }
 

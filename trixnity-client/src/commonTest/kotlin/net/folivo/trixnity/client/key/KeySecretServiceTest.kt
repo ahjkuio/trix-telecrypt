@@ -3,7 +3,6 @@ package net.folivo.trixnity.client.key
 import io.kotest.matchers.shouldBe
 import io.ktor.util.*
 import kotlinx.serialization.json.encodeToJsonElement
-import net.folivo.trixnity.client.BaseTest
 import net.folivo.trixnity.client.getInMemoryGlobalAccountDataStore
 import net.folivo.trixnity.client.getInMemoryKeyStore
 import net.folivo.trixnity.client.store.StoredSecret
@@ -15,10 +14,12 @@ import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.SecretType.*
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
 import net.folivo.trixnity.crypto.key.convert
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 
-class KeySecretServiceTest : BaseTest() {
+class KeySecretServiceTest : TrixnityBaseTest2() {
 
     private val json = createMatrixEventJson()
     private val keyStore = getInMemoryKeyStore()
@@ -27,7 +28,7 @@ class KeySecretServiceTest : BaseTest() {
     private val cut = KeySecretServiceImpl(json, keyStore, globalAccountDataStore)
 
     @Test
-    fun `decryptMissingSecrets » decrypt missing secrets and update secure store`() = runTestWithSetup {
+    fun `decryptMissingSecrets » decrypt missing secrets and update secure store`() = runTest {
         val existingPrivateKeys = mapOf(
             M_CROSS_SIGNING_SELF_SIGNING to StoredSecret(
                 GlobalAccountDataEvent(SelfSigningKeyEventContent(mapOf())), "key2"

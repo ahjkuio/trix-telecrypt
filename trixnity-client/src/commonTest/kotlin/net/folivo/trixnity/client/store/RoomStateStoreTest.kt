@@ -6,10 +6,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
-import net.folivo.trixnity.client.*
+import net.folivo.trixnity.client.MatrixClientConfiguration
+import net.folivo.trixnity.client.flatten
+import net.folivo.trixnity.client.flattenNotNull
 import net.folivo.trixnity.client.mocks.RepositoryTransactionManagerMock
 import net.folivo.trixnity.client.store.cache.ObservableCacheStatisticCollector
 import net.folivo.trixnity.client.store.repository.InMemoryRoomStateRepository
@@ -25,15 +25,14 @@ import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership.JOIN
 import net.folivo.trixnity.core.model.events.m.room.Membership.LEAVE
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-class RoomStateStoreTest : TrixnityBaseTest() {
-
-    private val testScope = TestScope()
-
+class RoomStateStoreTest : TrixnityBaseTest2() {
     private val roomStateRepository = InMemoryRoomStateRepository() as RoomStateRepository
     private val cut = RoomStateStore(
         roomStateRepository,
@@ -42,7 +41,7 @@ class RoomStateStoreTest : TrixnityBaseTest() {
         MatrixClientConfiguration(),
         ObservableCacheStatisticCollector(),
         testScope.backgroundScope,
-        testScope.TestClock(),
+        testScope.testClock,
     )
 
     private val roomId = RoomId("room", "server")
@@ -64,7 +63,7 @@ class RoomStateStoreTest : TrixnityBaseTest() {
     )
 
     @Test
-    fun `save » insert event into stateKey map of events`() = testScope.runTest {
+    fun `save » insert event into stateKey map of events`() = runTest {
         cut.save(event1)
         cut.save(event2)
 
@@ -79,7 +78,7 @@ class RoomStateStoreTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `get » without scope » return matching event`() = testScope.runTest {
+    fun `get » without scope » return matching event`() = runTest {
         roomStateRepository.save(
             RoomStateRepositoryKey(roomId, "m.room.member"),
             "@user:server",
@@ -87,8 +86,9 @@ class RoomStateStoreTest : TrixnityBaseTest() {
         )
         cut.get<MemberEventContent>(roomId).flatten().first() shouldBe mapOf("@user:server" to event1)
     }
+
     @Test
-    fun `get » without scope » prefer cache`() = testScope.runTest {
+    fun `get » without scope » prefer cache`() = runTest {
         roomStateRepository.save(
             RoomStateRepositoryKey(roomId, "m.room.member"),
             "@user:server",
@@ -102,8 +102,9 @@ class RoomStateStoreTest : TrixnityBaseTest() {
         )
         cut.get<MemberEventContent>(roomId).flatten().first() shouldBe mapOf("@user:server" to event1)
     }
+
     @Test
-    fun `get » without scope » ignore unknown state event`() = testScope.runTest {
+    fun `get » without scope » ignore unknown state event`() = runTest {
         roomStateRepository.save(
             RoomStateRepositoryKey(roomId, "m.room.member"),
             "@user:server",
@@ -127,7 +128,7 @@ class RoomStateStoreTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `get » with scope » ignore unknown state event`() = testScope.runTest {
+    fun `get » with scope » ignore unknown state event`() = runTest {
         roomStateRepository.save(
             RoomStateRepositoryKey(roomId, "m.room.member"),
             "@user:server",
@@ -155,7 +156,7 @@ class RoomStateStoreTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getByStateKey » without scope » return matching event`() = testScope.runTest {
+    fun `getByStateKey » without scope » return matching event`() = runTest {
         roomStateRepository.save(
             RoomStateRepositoryKey(roomId, "m.room.member"),
             "@user:server",
@@ -163,8 +164,9 @@ class RoomStateStoreTest : TrixnityBaseTest() {
         )
         cut.getByStateKey<MemberEventContent>(roomId, "@user:server").first() shouldBe event1
     }
+
     @Test
-    fun `getByStateKey » without scope » return matching content`() = testScope.runTest {
+    fun `getByStateKey » without scope » return matching content`() = runTest {
         roomStateRepository.save(
             RoomStateRepositoryKey(roomId, "m.room.member"),
             "@user:server",
@@ -172,8 +174,9 @@ class RoomStateStoreTest : TrixnityBaseTest() {
         )
         cut.getContentByStateKey<MemberEventContent>(roomId, "@user:server").first() shouldBe event1.content
     }
+
     @Test
-    fun `getByStateKey » without scope » prefer cache`() = testScope.runTest {
+    fun `getByStateKey » without scope » prefer cache`() = runTest {
         roomStateRepository.save(
             RoomStateRepositoryKey(roomId, "m.room.member"),
             "@user:server",
@@ -187,8 +190,9 @@ class RoomStateStoreTest : TrixnityBaseTest() {
         )
         cut.getByStateKey<MemberEventContent>(roomId, "@user:server").first() shouldBe event1
     }
+
     @Test
-    fun `getByStateKey » without scope » ignore unknown state event`() = testScope.runTest {
+    fun `getByStateKey » without scope » ignore unknown state event`() = runTest {
         cut.save(
             StateEvent(
                 UnknownEventContent(JsonObject(mapOf()), "m.room.member"),
@@ -203,7 +207,7 @@ class RoomStateStoreTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getByStateKey » with scope » ignore unknown state event`() = testScope.runTest {
+    fun `getByStateKey » with scope » ignore unknown state event`() = runTest {
         cut.save(event1)
 
         val result = cut.getByStateKey<MemberEventContent>(roomId, "@user:server")
@@ -224,7 +228,7 @@ class RoomStateStoreTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getByStateKey » return empty event contents`() = testScope.runTest {
+    fun `getByStateKey » return empty event contents`() = runTest {
         val event =
             StateEvent(
                 AvatarEventContent(),

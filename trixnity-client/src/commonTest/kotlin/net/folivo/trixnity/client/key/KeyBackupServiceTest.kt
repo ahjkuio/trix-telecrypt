@@ -42,6 +42,10 @@ import net.folivo.trixnity.core.model.keys.RoomKeyBackupSessionData.EncryptedRoo
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.SecretType.M_MEGOLM_BACKUP_V1
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.getValue
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.suspendLazy
 import net.folivo.trixnity.olm.*
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -50,14 +54,12 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.seconds
 
-class KeyBackupServiceTest : BaseTest() {
+class KeyBackupServiceTest : TrixnityBaseTest2() {
 
     private val ownUserId = UserId("alice", "server")
     private val ownDeviceId = "DEV"
 
-    private val accountStore = getInMemoryAccountStore().apply {
-        scheduleSetup { updateAccount { it?.copy(olmPickleKey = "") } }
-    }
+    private val accountStore = getInMemoryAccountStore { updateAccount { it?.copy(olmPickleKey = "") } }
     private val olmCryptoStore = getInMemoryOlmStore()
     private val keyStore = getInMemoryKeyStore()
 
@@ -67,24 +69,13 @@ class KeyBackupServiceTest : BaseTest() {
 
     private val olmSignMock = SignServiceMock()
 
-    private val validKeyBackupPrivateKey: FunDeferred<String>
-    private val validKeyBackupPublicKey: FunDeferred<String>
-    private val keyBackupPrivateKey: FunDeferred<String>
-    private val keyBackupPublicKey: FunDeferred<String>
+    private val _validKeyBackup = suspendLazy { freeAfter(OlmPkDecryption.create(null)) { it.privateKey to it.publicKey } }
+    private val validKeyBackupPrivateKey by _validKeyBackup.map { it.first }
+    private val validKeyBackupPublicKey by _validKeyBackup.map { it.second }
 
-    init {
-        val validKeys = deferredLazy {
-            freeAfter(OlmPkDecryption.create(null)) { it.privateKey to it.publicKey }
-        }
-        val keys = deferredLazy {
-            freeAfter(OlmPkDecryption.create(null)) { it.privateKey to it.publicKey }
-        }
-
-        validKeyBackupPrivateKey = deferredLazy { validKeys().first }
-        validKeyBackupPublicKey = deferredLazy { validKeys().second }
-        keyBackupPrivateKey = deferredLazy { keys().first }
-        keyBackupPublicKey = deferredLazy { keys().second }
-    }
+    private val _keyBackup = suspendLazy { freeAfter(OlmPkDecryption.create(null)) { it.privateKey to it.publicKey } }
+    private val keyBackupPrivateKey by _keyBackup.map { it.first }
+    private val keyBackupPublicKey by _keyBackup.map { it.second }
 
     private val currentSyncState = MutableStateFlow(SyncState.STOPPED)
 
@@ -101,10 +92,10 @@ class KeyBackupServiceTest : BaseTest() {
         startInCoroutineScope(testScope.backgroundScope)
     }
 
-    private val keyVersion = deferredLazy {
+    private val keyVersion by suspendLazy {
         GetRoomKeysBackupVersionResponse.V1(
             authData = RoomKeyBackupV1AuthData(
-                publicKey = Curve25519KeyValue(validKeyBackupPublicKey()),
+                publicKey = Curve25519KeyValue(validKeyBackupPublicKey),
                 signatures = mapOf(ownUserId to keysOf(Ed25519Key("DEV", "s1"), Ed25519Key("MSK", "s2")))
             ),
             count = 1,
@@ -115,14 +106,14 @@ class KeyBackupServiceTest : BaseTest() {
 
 
     @Test
-    fun `setAndSignNewKeyBackupVersion » set version to null when algorithm not supported`() = runTestWithSetup {
+    fun `setAndSignNewKeyBackupVersion » set version to null when algorithm not supported`() = runTest {
         currentSyncState.value = RUNNING
         var call = 0
         apiConfig.endpoints {
             matrixJsonEndpoint(GetRoomKeyBackupVersion()) {
                 call++
                 when (call) {
-                    1 -> keyVersion()
+                    1 -> keyVersion
                     else -> GetRoomKeysBackupVersionResponse.Unknown(
                         JsonObject(mapOf()),
                         RoomKeyBackupAlgorithm.Unknown("")
@@ -136,18 +127,18 @@ class KeyBackupServiceTest : BaseTest() {
             mapOf(
                 M_MEGOLM_BACKUP_V1 to StoredSecret(
                     GlobalAccountDataEvent(MegolmBackupV1EventContent(mapOf())),
-                    validKeyBackupPrivateKey()
+                    validKeyBackupPrivateKey
                 )
             )
         }
         eventually(10.seconds) {
-            cut.version.value shouldBe keyVersion()
+            cut.version.value shouldBe keyVersion
         }
         keyStore.updateSecrets {
             mapOf(
                 M_MEGOLM_BACKUP_V1 to StoredSecret(
                     GlobalAccountDataEvent(MegolmBackupV1EventContent(mapOf("" to JsonPrimitive("something")))),
-                    validKeyBackupPrivateKey()
+                    validKeyBackupPrivateKey
                 )
             )
         }
@@ -158,11 +149,11 @@ class KeyBackupServiceTest : BaseTest() {
 
     @Test
     fun `setAndSignNewKeyBackupVersion » key backup can be trusted » just set version when already signed`() =
-        runTestWithSetup {
+        runTest {
             currentSyncState.value = RUNNING
             apiConfig.endpoints {
                 matrixJsonEndpoint(GetRoomKeyBackupVersion()) {
-                    keyVersion()
+                    keyVersion
                 }
             }
             olmSignMock.returnSignatures = listOf(mapOf(ownUserId to keysOf(Ed25519Key("DEV", "s1"))))
@@ -171,30 +162,30 @@ class KeyBackupServiceTest : BaseTest() {
                     M_MEGOLM_BACKUP_V1 to StoredSecret(
                         GlobalAccountDataEvent(
                             MegolmBackupV1EventContent(mapOf())
-                        ), validKeyBackupPrivateKey()
+                        ), validKeyBackupPrivateKey
                     )
                 )
             }
             eventually(10.seconds) {
-                cut.version.value shouldBe keyVersion()
+                cut.version.value shouldBe keyVersion
             }
         }
 
     @Test
     fun `setAndSignNewKeyBackupVersion » key backup can be trusted » set version and sign when not signed by own device`() =
-        runTestWithSetup {
+        runTest {
             currentSyncState.value = RUNNING
             var setRoomKeyBackupVersionCalled = false
 
             apiConfig.endpoints {
                 matrixJsonEndpoint(GetRoomKeyBackupVersion()) {
-                    keyVersion()
+                    keyVersion
                 }
                 matrixJsonEndpoint(SetRoomKeyBackupVersionByVersion("1")) {
                     setRoomKeyBackupVersionCalled = true
                     it.shouldBeInstanceOf<SetRoomKeyBackupVersionRequest.V1>()
                     it.version shouldBe "1"
-                    it.authData.publicKey shouldBe Curve25519KeyValue(validKeyBackupPublicKey())
+                    it.authData.publicKey shouldBe Curve25519KeyValue(validKeyBackupPublicKey)
                     it.authData.signatures shouldBe mapOf(
                         ownUserId to keysOf(
                             Ed25519Key("DEV", "s24"),
@@ -210,30 +201,30 @@ class KeyBackupServiceTest : BaseTest() {
                     M_MEGOLM_BACKUP_V1 to StoredSecret(
                         GlobalAccountDataEvent(
                             MegolmBackupV1EventContent(mapOf())
-                        ), validKeyBackupPrivateKey()
+                        ), validKeyBackupPrivateKey
                     )
                 )
             }
             eventually(10.seconds) {
-                cut.version.value shouldBe keyVersion()
+                cut.version.value shouldBe keyVersion
             }
             setRoomKeyBackupVersionCalled shouldBe true
         }
 
     @Test
     fun `setAndSignNewKeyBackupVersion » key backup cannot be trusted » set version to null remove secret and remove signatures when signed by own device`() =
-        runTestWithSetup {
+        runTest {
             currentSyncState.value = RUNNING
             var setRoomKeyBackupVersionCalled = false
             apiConfig.endpoints {
                 matrixJsonEndpoint(GetRoomKeyBackupVersion()) {
-                    keyVersion()
+                    keyVersion
                 }
                 matrixJsonEndpoint(SetRoomKeyBackupVersionByVersion("1")) {
                     setRoomKeyBackupVersionCalled = true
                     it.shouldBeInstanceOf<SetRoomKeyBackupVersionRequest.V1>()
                     it.version shouldBe "1"
-                    it.authData.publicKey shouldBe Curve25519KeyValue(validKeyBackupPublicKey())
+                    it.authData.publicKey shouldBe Curve25519KeyValue(validKeyBackupPublicKey)
                     it.authData.signatures shouldBe mapOf(
                         ownUserId to keysOf(
                             Ed25519Key("MSK", "s2")
@@ -248,12 +239,12 @@ class KeyBackupServiceTest : BaseTest() {
                     M_MEGOLM_BACKUP_V1 to StoredSecret(
                         GlobalAccountDataEvent(
                             MegolmBackupV1EventContent(mapOf())
-                        ), validKeyBackupPrivateKey()
+                        ), validKeyBackupPrivateKey
                     )
                 )
             }
             eventually(10.seconds) {
-                cut.version.value shouldBe keyVersion()
+                cut.version.value shouldBe keyVersion
             }
             keyStore.updateSecrets {
                 mapOf(
@@ -279,7 +270,7 @@ class KeyBackupServiceTest : BaseTest() {
     private val senderKey = Curve25519KeyValue("senderKey")
 
     @Test
-    fun `loadMegolmSession » do nothing when version is null`() = runTestWithSetup {
+    fun `loadMegolmSession » do nothing when version is null`() = runTest {
         currentSyncState.value = RUNNING
         backgroundScope.launch {
             cut.loadMegolmSession(roomId, sessionId)
@@ -289,12 +280,12 @@ class KeyBackupServiceTest : BaseTest() {
         }
     }
 
-    private val encryptedRoomKeyBackupV1SessionData = deferredLazy {
+    private val encryptedRoomKeyBackupV1SessionData by suspendLazy {
         val sessionKey = freeAfter(OlmOutboundGroupSession.create()) { os ->
             os.encrypt("bla")
             freeAfter(OlmInboundGroupSession.create(os.sessionKey)) { it.export(1) }
         }
-        freeAfter(OlmPkEncryption.create(keyBackupPublicKey())) {
+        freeAfter(OlmPkEncryption.create(keyBackupPublicKey)) {
             val e = it.encrypt(
                 json.encodeToString(
                     RoomKeyBackupV1SessionData(
@@ -312,14 +303,14 @@ class KeyBackupServiceTest : BaseTest() {
 
     private suspend fun megolmSessionOnServerSetup() {
         currentSyncState.value = RUNNING
-        setVersion(keyBackupPrivateKey(), keyBackupPublicKey(), version)
+        setVersion(keyBackupPrivateKey, keyBackupPublicKey, version)
     }
 
     private suspend fun megolmSessionOnServerWithoutErrorSetup() {
         megolmSessionOnServerSetup()
         apiConfig.endpoints {
             matrixJsonEndpoint(GetRoomKeyBackupData(roomId, sessionId, version)) {
-                RoomKeyBackupData(1, 0, false, encryptedRoomKeyBackupV1SessionData())
+                RoomKeyBackupData(1, 0, false, encryptedRoomKeyBackupV1SessionData)
             }
         }
     }
@@ -334,7 +325,7 @@ class KeyBackupServiceTest : BaseTest() {
             matrixJsonEndpoint(GetRoomKeyBackupData(roomId, sessionId, version)) {
                 allLoadMegolmSessionsCalled.first { it }
                 getRoomKeyBackupDataCalled = true
-                RoomKeyBackupData(0, 0, false, encryptedRoomKeyBackupV1SessionData())
+                RoomKeyBackupData(0, 0, false, encryptedRoomKeyBackupV1SessionData)
             }
         }
     }
@@ -353,7 +344,7 @@ class KeyBackupServiceTest : BaseTest() {
 
                     else -> {
                         getRoomKeyBackupDataCalled = true
-                        RoomKeyBackupData(0, 0, false, encryptedRoomKeyBackupV1SessionData())
+                        RoomKeyBackupData(0, 0, false, encryptedRoomKeyBackupV1SessionData)
                     }
                 }
             }
@@ -362,7 +353,7 @@ class KeyBackupServiceTest : BaseTest() {
 
     @Test
     fun `loadMegolmSession » megolm session on server » without error » fetch megolm session and save when index is older than known index`() =
-        runTestWithSetup {
+        runTest {
             megolmSessionOnServerWithoutErrorSetup()
             val currentSession = StoredInboundMegolmSession(
                 senderKey = senderKey,
@@ -398,7 +389,7 @@ class KeyBackupServiceTest : BaseTest() {
 
     @Test
     fun `loadMegolmSession » megolm session on server » without error » fetch megolm session but keep old session when index is older than known index`() =
-        runTestWithSetup {
+        runTest {
             megolmSessionOnServerWithoutErrorSetup()
             val currentSession = StoredInboundMegolmSession(
                 senderKey = senderKey,
@@ -421,7 +412,7 @@ class KeyBackupServiceTest : BaseTest() {
 
     @Test
     fun `loadMegolmSession » megolm session on server » with delay » fetch one megolm session only once at a time`() =
-        runTestWithSetup {
+        runTest {
             megolmSessionOnServerWithDelaySetup()
             repeat(20) {
                 launch {
@@ -436,7 +427,7 @@ class KeyBackupServiceTest : BaseTest() {
         }
 
     @Test
-    fun `loadMegolmSession » megolm session on server » with error » retry fetch megolm session`() = runTestWithSetup {
+    fun `loadMegolmSession » megolm session on server » with error » retry fetch megolm session`() = runTest {
         megolmSessionOnServerWithError()
         cut.loadMegolmSession(roomId, sessionId)
         val session = eventually(10.seconds) {
@@ -456,7 +447,7 @@ class KeyBackupServiceTest : BaseTest() {
     }
 
     @Test
-    fun `bootstrapRoomKeyBackup » upload new room key version and add secret to account data`() = runTestWithSetup {
+    fun `bootstrapRoomKeyBackup » upload new room key version and add secret to account data`() = runTest {
         val (masterSigningPrivateKey, masterSigningPublicKey) =
             freeAfter(OlmPkSigning.create(null)) { it.privateKey to it.publicKey }
         var setRoomKeyBackupVersionCalled = false
@@ -512,17 +503,17 @@ class KeyBackupServiceTest : BaseTest() {
     private val room2 = RoomId("room2", "server")
     private val sessionId1 = "session1"
     private val sessionId2 = "session2"
-    private val pickle1 = deferredLazy {
+    private val pickle1 by suspendLazy {
         freeAfter(OlmOutboundGroupSession.create()) { os ->
             freeAfter(OlmInboundGroupSession.create(os.sessionKey)) { it.pickle("") }
         }
     }
-    private val pickle2 = deferredLazy {
+    private val pickle2 by suspendLazy {
         freeAfter(OlmOutboundGroupSession.create()) { os ->
             freeAfter(OlmInboundGroupSession.create(os.sessionKey)) { it.pickle("") }
         }
     }
-    private val session1 = deferredLazy {
+    private val session1 by suspendLazy {
         StoredInboundMegolmSession(
             senderKey = Curve25519KeyValue("curve1"),
             sessionId = sessionId1,
@@ -532,10 +523,10 @@ class KeyBackupServiceTest : BaseTest() {
             isTrusted = true,
             senderSigningKey = Ed25519KeyValue("ed1"),
             forwardingCurve25519KeyChain = listOf(),
-            pickled = pickle1()
+            pickled = pickle1
         )
     }
-    private val session2 = deferredLazy {
+    private val session2 by suspendLazy {
         StoredInboundMegolmSession(
             senderKey = Curve25519KeyValue("curve2"),
             sessionId = sessionId2,
@@ -545,18 +536,18 @@ class KeyBackupServiceTest : BaseTest() {
             isTrusted = true,
             senderSigningKey = Ed25519KeyValue("ed2"),
             forwardingCurve25519KeyChain = listOf(Curve25519KeyValue("curve2")),
-            pickled = pickle2()
+            pickled = pickle2
         )
     }
 
     private suspend fun uploadRoomKeyBackupSetup() {
         currentSyncState.value = RUNNING
-        session1().run { olmCryptoStore.updateInboundMegolmSession(sessionId, roomId) { this } }
-        session2().run { olmCryptoStore.updateInboundMegolmSession(sessionId, roomId) { this } }
+        session1.run { olmCryptoStore.updateInboundMegolmSession(sessionId, roomId) { this } }
+        session2.run { olmCryptoStore.updateInboundMegolmSession(sessionId, roomId) { this } }
     }
 
     @Test
-    fun `uploadRoomKeyBackup » do nothing when version is null`() = runTestWithSetup {
+    fun `uploadRoomKeyBackup » do nothing when version is null`() = runTest {
         uploadRoomKeyBackupSetup()
         var setRoomKeyBackupVersionCalled = false
         apiConfig.endpoints {
@@ -568,22 +559,22 @@ class KeyBackupServiceTest : BaseTest() {
         continually(1.seconds) {
             setRoomKeyBackupVersionCalled shouldBe false
             olmCryptoStore.notBackedUpInboundMegolmSessions.value.size shouldBe 2
-            session1().run {
+            session1.run {
                 olmCryptoStore.getInboundMegolmSession(sessionId, roomId).first()
             }?.hasBeenBackedUp shouldBe false
-            session2().run {
+            session2.run {
                 olmCryptoStore.getInboundMegolmSession(sessionId, roomId).first()
             }?.hasBeenBackedUp shouldBe false
         }
     }
 
     @Test
-    fun `uploadRoomKeyBackup » do nothing when not backed up is empty`() = runTestWithSetup {
+    fun `uploadRoomKeyBackup » do nothing when not backed up is empty`() = runTest {
         uploadRoomKeyBackupSetup()
-        session1().run {
+        session1.run {
             olmCryptoStore.updateInboundMegolmSession(sessionId, roomId) { this.copy(hasBeenBackedUp = true) }
         }
-        session2().run {
+        session2.run {
             olmCryptoStore.updateInboundMegolmSession(sessionId, roomId) { this.copy(hasBeenBackedUp = true) }
         }
         var setRoomKeyBackupVersionCalled = false
@@ -602,7 +593,7 @@ class KeyBackupServiceTest : BaseTest() {
     }
 
     @Test
-    fun `uploadRoomKeyBackup » upload key backup and set flag that session has been backed up`() = runTestWithSetup {
+    fun `uploadRoomKeyBackup » upload key backup and set flag that session has been backed up`() = runTest {
         uploadRoomKeyBackupSetup()
         var setRoomKeyBackupDataCalled = false
         apiConfig.endpoints {
@@ -624,18 +615,18 @@ class KeyBackupServiceTest : BaseTest() {
                 SetRoomKeysResponse(2, "etag")
             }
         }
-        setVersion(validKeyBackupPrivateKey(), validKeyBackupPublicKey(), "1")
+        setVersion(validKeyBackupPrivateKey, validKeyBackupPublicKey, "1")
 
         eventually(10.seconds) {
             olmCryptoStore.notBackedUpInboundMegolmSessions.value.shouldBeEmpty()
         }
         setRoomKeyBackupDataCalled shouldBe true
-        session1().run {
+        session1.run {
             eventually(10.seconds) {
                 olmCryptoStore.getInboundMegolmSession(sessionId, roomId).first()?.hasBeenBackedUp shouldBe true
             }
         }
-        session2().run {
+        session2.run {
             eventually(10.seconds) {
                 olmCryptoStore.getInboundMegolmSession(sessionId, roomId).first()?.hasBeenBackedUp shouldBe true
             }
@@ -643,7 +634,7 @@ class KeyBackupServiceTest : BaseTest() {
     }
 
     @Test
-    fun `uploadRoomKeyBackup » update key backup version when error is M_WRONG_ROOM_KEYS_VERSION`() = runTestWithSetup {
+    fun `uploadRoomKeyBackup » update key backup version when error is M_WRONG_ROOM_KEYS_VERSION`() = runTest {
         uploadRoomKeyBackupSetup()
         val setRoomKeyBackupDataCalled1 = MutableStateFlow(false)
         val setRoomKeyBackupDataCalled2 = MutableStateFlow(false)
@@ -657,11 +648,11 @@ class KeyBackupServiceTest : BaseTest() {
                 SetRoomKeysResponse(2, "etag")
             }
         }
-        setVersion(validKeyBackupPrivateKey(), validKeyBackupPublicKey(), "1") {
+        setVersion(validKeyBackupPrivateKey, validKeyBackupPublicKey, "1") {
             if (setRoomKeyBackupDataCalled1.value)
                 GetRoomKeysBackupVersionResponse.V1(
                     authData = RoomKeyBackupV1AuthData(
-                        publicKey = Curve25519KeyValue(validKeyBackupPublicKey()),
+                        publicKey = Curve25519KeyValue(validKeyBackupPublicKey),
                         signatures = mapOf(ownUserId to keysOf(Ed25519Key("DEV", "s1"), Ed25519Key("MSK", "s2")))
                     ),
                     count = 1,
@@ -678,13 +669,13 @@ class KeyBackupServiceTest : BaseTest() {
     }
 
     @Test
-    fun `return false when private key is invalid`() = runTestWithSetup {
+    fun `return false when private key is invalid`() = runTest {
         deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(true))
         cut.keyBackupCanBeTrusted(roomKeyVersion(), "dino") shouldBe false
     }
 
     @Test
-    fun `return false when key backup version not supported`() = runTestWithSetup {
+    fun `return false when key backup version not supported`() = runTest {
         deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(true))
         cut.keyBackupCanBeTrusted(
             GetRoomKeysBackupVersionResponse.Unknown(
@@ -695,7 +686,7 @@ class KeyBackupServiceTest : BaseTest() {
     }
 
     @Test
-    fun `return false when public key does not match`() = runTestWithSetup {
+    fun `return false when public key does not match`() = runTest {
         deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(true))
         cut.keyBackupCanBeTrusted(
             roomKeyVersion(),
@@ -705,7 +696,7 @@ class KeyBackupServiceTest : BaseTest() {
 
     /*
        @Test
-       fun `return false, when there is no signature we trust`() = runTestWithSetup {
+       fun `return false, when there is no signature we trust`() = runTest {
             deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(false))
             masterKeyTrustLevel(KeySignatureTrustLevel.Valid(false))
             keyBackupCanBeTrusted(
@@ -718,36 +709,36 @@ class KeyBackupServiceTest : BaseTest() {
      */
 
     @Test
-    fun `return true when there is a device key is valid+verified`() = runTestWithSetup {
+    fun `return true when there is a device key is valid+verified`() = runTest {
         deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(true))
         masterKeyTrustLevel(KeySignatureTrustLevel.Valid(false))
-        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey()) shouldBe true
+        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey) shouldBe true
     }
 
     @Test
-    fun `return true when there is a device key is crossSigned+verified`() = runTestWithSetup {
+    fun `return true when there is a device key is crossSigned+verified`() = runTest {
         deviceKeyTrustLevel(KeySignatureTrustLevel.CrossSigned(true))
         masterKeyTrustLevel(KeySignatureTrustLevel.Valid(false))
-        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey()) shouldBe true
+        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey) shouldBe true
     }
 
     @Test
-    fun `return true when there is a master key we crossSigned+verified`() = runTestWithSetup {
+    fun `return true when there is a master key we crossSigned+verified`() = runTest {
         deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(false))
         masterKeyTrustLevel(KeySignatureTrustLevel.CrossSigned(true))
-        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey()) shouldBe true
+        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey) shouldBe true
     }
 
     @Test
-    fun `return true when there is a master key we notFullyCrossSigned+verified`() = runTestWithSetup {
+    fun `return true when there is a master key we notFullyCrossSigned+verified`() = runTest {
         deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(false))
         masterKeyTrustLevel(KeySignatureTrustLevel.NotAllDeviceKeysCrossSigned(true))
-        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey()) shouldBe true
+        cut.keyBackupCanBeTrusted(roomKeyVersion(), validKeyBackupPrivateKey) shouldBe true
     }
 
-    private suspend fun roomKeyVersion() = GetRoomKeysBackupVersionResponse.V1(
+    private fun roomKeyVersion() = GetRoomKeysBackupVersionResponse.V1(
         authData = RoomKeyBackupV1AuthData(
-            publicKey = Curve25519KeyValue(validKeyBackupPublicKey()),
+            publicKey = Curve25519KeyValue(validKeyBackupPublicKey),
             signatures = mapOf(ownUserId to keysOf(Ed25519Key("DEVICE", "s1"), Ed25519Key("MSK", "s2")))
         ),
         count = 1,

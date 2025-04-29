@@ -13,19 +13,20 @@ import io.ktor.http.*
 import io.ktor.http.ContentType.Application.OctetStream
 import io.ktor.http.ContentType.Text.Plain
 import io.ktor.utils.io.*
-import net.folivo.trixnity.client.BaseTest
 import net.folivo.trixnity.client.getInMemoryMediaCacheMapping
 import net.folivo.trixnity.client.getInMemoryServerDataStore
 import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.store.MediaCacheMapping
 import net.folivo.trixnity.core.model.events.m.room.EncryptedFile
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.utils.decodeUnpaddedBase64Bytes
 import net.folivo.trixnity.utils.toByteArray
 import net.folivo.trixnity.utils.toByteArrayFlow
 import kotlin.test.Test
 
-class MediaServiceTest : BaseTest() {
+class MediaServiceTest : TrixnityBaseTest2() {
 
     private val mediaCacheMappingStore = getInMemoryMediaCacheMapping()
     private val serverDataStore = getInMemoryServerDataStore()
@@ -40,13 +41,13 @@ class MediaServiceTest : BaseTest() {
     private val cacheUri = "upload://some-string"
 
     @Test
-    fun `getMedia » is mxc uri » prefer cache`() = runTestWithSetup {
+    fun `getMedia » is mxc uri » prefer cache`() = runTest {
         mediaStore.addMedia(mxcUri, "test".encodeToByteArray().toByteArrayFlow())
         cut.getMedia(mxcUri).getOrThrow().toByteArray().decodeToString() shouldBe "test"
     }
 
     @Test
-    fun `getMedia » is mxc uri » download and cache`() = runTestWithSetup {
+    fun `getMedia » is mxc uri » download and cache`() = runTest {
         apiConfig.endpoints {
             addHandler {
                 it.url.encodedPath shouldBe "/_matrix/client/v1/media/download/example.com/abc"
@@ -59,13 +60,13 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getMedia » is cache uri » prefer cache`() = runTestWithSetup {
+    fun `getMedia » is cache uri » prefer cache`() = runTest {
         mediaStore.addMedia(cacheUri, "test".encodeToByteArray().toByteArrayFlow())
         cut.getMedia(cacheUri).getOrThrow().toByteArray().decodeToString() shouldBe "test"
     }
 
     @Test
-    fun `getMedia » is cache uri » prefer cache but use mxcUri when already uploaded`() = runTestWithSetup {
+    fun `getMedia » is cache uri » prefer cache but use mxcUri when already uploaded`() = runTest {
         mediaCacheMappingStore.updateMediaCacheMapping(cacheUri) { MediaCacheMapping(cacheUri, mxcUri, 4) }
         mediaStore.addMedia(mxcUri, "test".encodeToByteArray().toByteArrayFlow())
         cut.getMedia(cacheUri).getOrThrow().toByteArray().decodeToString() shouldBe "test"
@@ -82,13 +83,13 @@ class MediaServiceTest : BaseTest() {
     )
 
     @Test
-    fun `getEncryptedMedia » prefer cache and decrypt`() = runTestWithSetup {
+    fun `getEncryptedMedia » prefer cache and decrypt`() = runTest {
         mediaStore.addMedia(mxcUri, rawFile.toByteArrayFlow())
         cut.getEncryptedMedia(encryptedFile).getOrThrow().toByteArray().decodeToString() shouldBe "test"
     }
 
     @Test
-    fun `getEncryptedMedia » download cache and decrypt`() = runTestWithSetup {
+    fun `getEncryptedMedia » download cache and decrypt`() = runTest {
         apiConfig.endpoints {
             addHandler {
                 it.url.encodedPath shouldBe "/_matrix/client/v1/media/download/example.com/abc"
@@ -100,7 +101,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getEncryptedMedia » download not cache and decrypt`() = runTestWithSetup {
+    fun `getEncryptedMedia » download not cache and decrypt`() = runTest {
         apiConfig.endpoints {
             addHandler {
                 it.url.encodedPath shouldBe "/_matrix/client/v1/media/download/example.com/abc"
@@ -113,7 +114,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getEncryptedMedia » validate hash`() = runTestWithSetup {
+    fun `getEncryptedMedia » validate hash`() = runTest {
         apiConfig.endpoints {
             addHandler {
                 it.url.encodedPath shouldBe "/_matrix/client/v1/media/download/example.com/abc"
@@ -128,13 +129,13 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `getThumbnail » prefer cache`() = runTestWithSetup {
+    fun `getThumbnail » prefer cache`() = runTest {
         mediaStore.addMedia("$mxcUri/32x32/crop", "test".encodeToByteArray().toByteArrayFlow())
         cut.getThumbnail(mxcUri, 32, 32).getOrThrow().toByteArray().decodeToString() shouldBe "test"
     }
 
     @Test
-    fun `getThumbnail » download and cache`() = runTestWithSetup {
+    fun `getThumbnail » download and cache`() = runTest {
         apiConfig.endpoints {
             addHandler {
                 it.url.encodedPath shouldBe "/_matrix/client/v1/media/thumbnail/example.com/abc"
@@ -146,7 +147,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `prepareUploadMedia » save and return local cache uri from media`() = runTestWithSetup {
+    fun `prepareUploadMedia » save and return local cache uri from media`() = runTest {
         val result = cut.prepareUploadMedia("test".encodeToByteArray().toByteArrayFlow(), Plain)
         result shouldStartWith MediaServiceImpl.UPLOAD_MEDIA_CACHE_URI_PREFIX
         result.length shouldBeGreaterThan 12
@@ -156,7 +157,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `prepareUploadEncryptedMedia » encrypt save and return local cache uri from media`() = runTestWithSetup {
+    fun `prepareUploadEncryptedMedia » encrypt save and return local cache uri from media`() = runTest {
         val result = cut.prepareUploadEncryptedMedia("test".encodeToByteArray().toByteArrayFlow())
         assertSoftly(result) {
             url shouldStartWith MediaServiceImpl.UPLOAD_MEDIA_CACHE_URI_PREFIX
@@ -175,7 +176,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `uploadMedia » upload and add to cache`() = runTestWithSetup {
+    fun `uploadMedia » upload and add to cache`() = runTest {
         apiConfig.endpoints {
             addHandler {
                 it.url.encodedPath shouldBe "/_matrix/media/v3/upload"
@@ -203,7 +204,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `uploadMedia » upload and remove from cache after that`() = runTestWithSetup {
+    fun `uploadMedia » upload and remove from cache after that`() = runTest {
         apiConfig.endpoints {
             addHandler {
                 it.url.encodedPath shouldBe "/_matrix/media/v3/upload"
@@ -226,7 +227,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `uploadMedia » not upload twice`() = runTestWithSetup {
+    fun `uploadMedia » not upload twice`() = runTest {
         var calledCount = 0
         apiConfig.endpoints {
             addHandler {
@@ -249,7 +250,7 @@ class MediaServiceTest : BaseTest() {
     }
 
     @Test
-    fun `uploadMedia » contain exception when file too large`() = runTestWithSetup {
+    fun `uploadMedia » contain exception when file too large`() = runTest {
         val oldServerData = serverDataStore.getServerData()
         serverDataStore.setServerData(oldServerData.copy(mediaConfig = oldServerData.mediaConfig.copy(maxUploadSize = 4)))
         mediaCacheMappingStore.updateMediaCacheMapping(cacheUri) {

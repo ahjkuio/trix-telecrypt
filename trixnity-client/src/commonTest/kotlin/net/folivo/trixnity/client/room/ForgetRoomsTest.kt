@@ -17,9 +17,11 @@ import net.folivo.trixnity.core.model.events.m.RelationType
 import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class ForgetRoomsTest : BaseTest() {
+class ForgetRoomsTest : TrixnityBaseTest2() {
 
     private val room = simpleRoom.roomId
 
@@ -40,7 +42,7 @@ class ForgetRoomsTest : BaseTest() {
     )
 
     @Test
-    fun `invoke » forget rooms when membership is leave`() = runTestWithSetup {
+    fun `invoke » forget rooms when membership is leave`() = runTest {
         roomStore.update(room) { simpleRoom.copy(room, membership = Membership.LEAVE) }
 
         fun timelineEvent(roomId: RoomId, i: Int) =
@@ -128,7 +130,7 @@ class ForgetRoomsTest : BaseTest() {
     }
 
     @Test
-    fun `invoke » not forget rooms when membershipt is not leave`() = runTestWithSetup {
+    fun `invoke » not forget rooms when membershipt is not leave`() = runTest {
         roomStore.update(room) { simpleRoom.copy(room) }
 
         roomStore.getAll().first { it.size == 1 }

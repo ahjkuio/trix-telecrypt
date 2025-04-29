@@ -2,9 +2,6 @@ package net.folivo.trixnity.client.store
 
 import io.kotest.matchers.collections.shouldContainExactly
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.Clock
 import net.folivo.trixnity.client.MatrixClientConfiguration
 import net.folivo.trixnity.client.flatten
 import net.folivo.trixnity.client.mocks.RepositoryTransactionManagerMock
@@ -18,13 +15,13 @@ import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
 import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership.JOIN
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class RoomUserStoreTest : TrixnityBaseTest() {
-    
-    private val testScope = TestScope()
-    
+class RoomUserStoreTest : TrixnityBaseTest2() {
+
     private val roomUserRepository = InMemoryRoomUserRepository() as RoomUserRepository
     private val cut = RoomUserStore(
         roomUserRepository,
@@ -33,7 +30,7 @@ class RoomUserStoreTest : TrixnityBaseTest() {
         MatrixClientConfiguration(),
         ObservableCacheStatisticCollector(),
         testScope.backgroundScope,
-        Clock.System,
+        testScope.testClock,
     )
 
     private val roomId = RoomId("room", "server")
@@ -67,7 +64,7 @@ class RoomUserStoreTest : TrixnityBaseTest() {
     )
 
     @Test
-    fun `getAll » get all users of a room`() = testScope.runTest {
+    fun `getAll » get all users of a room`() = runTest {
         roomUserRepository.save(roomId, aliceId, aliceUser)
         roomUserRepository.save(roomId, bobId, bobUser)
 

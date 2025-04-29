@@ -6,18 +6,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.client.store.repository.InMemoryMinimalRepository
 import net.folivo.trixnity.client.store.repository.RepositoryTransactionManager
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
-    
-    private val testScope = TestScope()
-    
+class MinimalRepositoryObservableCacheTest : TrixnityBaseTest2() {
+
     private val repository = object : InMemoryMinimalRepository<String, String>() {
         override fun serializeKey(key: String): String = key
     }
@@ -31,35 +28,35 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
             writeTransactionWasCalled.value = true
         }
     }
-    
+
     private val cut = MinimalRepositoryObservableCache(
-        repository, 
-        tm, 
-        testScope.backgroundScope, 
-        testScope.TestClock(),
+        repository,
+        tm,
+        testScope.backgroundScope,
+        testScope.testClock,
     )
-    
+
     val readTransactionWasCalled = MutableStateFlow(false)
     val writeTransactionWasCalled = MutableStateFlow(false)
-    
+
     @Test
-    fun `get » read from database`() = testScope.runTest {
+    fun `get » read from database`() = runTest {
         repository.save("key", "value")
         cut.get("key").first() shouldBe "value"
         readTransactionWasCalled.value shouldBe true
     }
 
     @Test
-    fun `get » prefer cache`() = testScope.runTest {
+    fun `get » prefer cache`() = runTest {
         repository.save("key", "value")
         cut.get("key").first() shouldBe "value"
         repository.save("key", "value2")
         cut.get("key").first() shouldBe "value"
         readTransactionWasCalled.value shouldBe true
     }
- 
+
     @Test
-    fun `save » save into database without reading old null value`() = testScope.runTest {
+    fun `save » save into database without reading old null value`() = runTest {
         cut.set("key", "value1")
         cut.set("key", "value2")
         readTransactionWasCalled.value shouldBe false
@@ -68,7 +65,7 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `save » save into database without reading old value`() = testScope.runTest {
+    fun `save » save into database without reading old value`() = runTest {
         repository.save("key", "value1")
         cut.set("key", "value2")
         cut.set("key", "value3")
@@ -78,7 +75,7 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `update » read from database`() = testScope.runTest {
+    fun `update » read from database`() = runTest {
         repository.save("key", "old")
         cut.update("key") {
             it shouldBe "old"
@@ -89,7 +86,7 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `update » prefer cache`() = testScope.runTest {
+    fun `update » prefer cache`() = runTest {
         repository.save("key", "old")
         cut.update("key") {
             it shouldBe "old"
@@ -104,7 +101,7 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `update » save to database`() = testScope.runTest {
+    fun `update » save to database`() = runTest {
         repository.save("key", "old")
         cut.update("key") { "value" }
         repository.get("key") shouldBe "value"
@@ -112,7 +109,7 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `update » allow multiple writes`() = testScope.runTest {
+    fun `update » allow multiple writes`() = runTest {
         repository.save("key", "old")
         val job1 = launch {
             cut.update("key") {
@@ -133,7 +130,7 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `update » remove from database`() = testScope.runTest {
+    fun `update » remove from database`() = runTest {
         repository.save("key", "old")
         cut.update("key") { null }
         repository.get("key") shouldBe null
@@ -141,7 +138,7 @@ class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `update » not save to repository when flag is set`() = testScope.runTest {
+    fun `update » not save to repository when flag is set`() = runTest {
         repository.save("key", "old")
         cut.update("key", persistEnabled = false) { "value" }
         repository.get("key") shouldBe "old"

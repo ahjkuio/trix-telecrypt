@@ -2,37 +2,28 @@ package net.folivo.trixnity.loggingutils.test
 
 import io.github.oshai.kotlinlogging.*
 
-expect val supportsQualifiedName: Boolean
-
-fun isClassName(input: String): Boolean =
-    input.count { it == '.' } == 0
+expect val runningUnderKarma: Boolean
 
 private val defaultAppender = KotlinLoggingConfiguration.appender
 
 private class FilteringAppender(
     val defaultLogLevel: Level,
     val packageLogLevels: List<Map.Entry<String, Level>>,
-    val fallbackLogLevel: Level,
 ) : Appender {
-
-    fun fallbackLogLevelFor(loggerName: String): Level {
-        // JS does not support qualifiedName, so some loggerNames are different for that
-        // platform and are only named after the class
-        if (!supportsQualifiedName && isClassName(loggerName)) return fallbackLogLevel
-
-        return defaultLogLevel
-    }
-
     override fun log(loggingEvent: KLoggingEvent) {
         val loggerName = loggingEvent.loggerName
 
-        val level =
-            packageLogLevels
-                .firstOrNull { loggerName.startsWith(it.key) }?.value
-                ?: fallbackLogLevelFor(loggerName)
+        val entry = packageLogLevels.firstOrNull { loggerName.startsWith(it.key) }
+        val level = entry?.value ?: defaultLogLevel
 
         if (loggingEvent.level.ordinal >= level.ordinal) {
-            defaultAppender.log(loggingEvent)
+            val event = if (runningUnderKarma) {
+                loggingEvent.copy(message = loggingEvent.message?.let { it + "\n" })
+            } else {
+                loggingEvent
+            }
+
+            defaultAppender.log(event)
         }
     }
 }
@@ -40,14 +31,11 @@ private class FilteringAppender(
 internal actual fun setupTestLogging(
     defaultLogLevel: Level,
     packageLogLevels: Map<String, Level>,
-    fallback: Level,
 ) {
     // pass through all logs to our filter
     KotlinLoggingConfiguration.logLevel = Level.TRACE
-
     KotlinLoggingConfiguration.appender = FilteringAppender(
         defaultLogLevel = defaultLogLevel,
         packageLogLevels = packageLogLevels.entries.sortedByDescending { it.key.length },
-        fallbackLogLevel = fallback,
     )
 }

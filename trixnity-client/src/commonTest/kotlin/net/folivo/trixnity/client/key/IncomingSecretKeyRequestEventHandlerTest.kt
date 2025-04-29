@@ -2,7 +2,6 @@ package net.folivo.trixnity.client.key
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
-import net.folivo.trixnity.client.BaseTest
 import net.folivo.trixnity.client.getInMemoryKeyStore
 import net.folivo.trixnity.client.mockMatrixClientServerApiClient
 import net.folivo.trixnity.client.mocks.OlmDecrypterMock
@@ -23,14 +22,15 @@ import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventConten
 import net.folivo.trixnity.core.model.events.m.secret.SecretKeyRequestEventContent
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
-import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class IncomingSecretKeyRequestEventHandlerTest : BaseTest() {
+class IncomingSecretKeyRequestEventHandlerTest : TrixnityBaseTest2() {
 
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
@@ -64,7 +64,7 @@ class IncomingSecretKeyRequestEventHandlerTest : BaseTest() {
     private var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
 
     @Test
-    fun `handleEncryptedIncomingKeyRequests » ignore request from other user`() = runTestWithSetup {
+    fun `handleEncryptedIncomingKeyRequests » ignore request from other user`() = runTest {
         handleEncryptedIncomingKeyRequestsSetup()
         cut.handleEncryptedIncomingKeyRequests(
             DecryptedOlmEventContainer(
@@ -84,7 +84,7 @@ class IncomingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleEncryptedIncomingKeyRequests » add request on request`() = runTestWithSetup {
+    fun `handleEncryptedIncomingKeyRequests » add request on request`() = runTest {
         handleEncryptedIncomingKeyRequestsSetup()
         cut.handleEncryptedIncomingKeyRequests(
             DecryptedOlmEventContainer(
@@ -104,7 +104,7 @@ class IncomingSecretKeyRequestEventHandlerTest : BaseTest() {
     }
 
     @Test
-    fun `handleEncryptedIncomingKeyRequests » remove request on request cancellation`() = runTestWithSetup {
+    fun `handleEncryptedIncomingKeyRequests » remove request on request cancellation`() = runTest {
         handleEncryptedIncomingKeyRequestsSetup()
         cut.handleEncryptedIncomingKeyRequests(
             DecryptedOlmEventContainer(
@@ -220,7 +220,7 @@ class IncomingSecretKeyRequestEventHandlerTest : BaseTest() {
         )
     }
 
-    private fun answerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTestWithSetup {
+    private fun answerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTest {
         processIncomingKeyRequestsSetup()
         keyStore.updateDeviceKeys(alice) {
             mapOf(
@@ -248,7 +248,7 @@ class IncomingSecretKeyRequestEventHandlerTest : BaseTest() {
         sendToDeviceEvents?.get(alice)?.get(aliceDevice) shouldNotBe null
     }
 
-    private fun notAnswerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTestWithSetup {
+    private fun notAnswerRequest(returnedTrustLevel: KeySignatureTrustLevel) = runTest {
         processIncomingKeyRequestsSetup()
         keyStore.updateDeviceKeys(alice) {
             mapOf(

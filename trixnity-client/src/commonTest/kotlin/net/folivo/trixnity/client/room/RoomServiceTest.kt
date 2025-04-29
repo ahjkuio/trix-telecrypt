@@ -9,8 +9,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.job
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.MediaServiceMock
@@ -36,52 +34,47 @@ import net.folivo.trixnity.core.model.events.m.room.NameEventContent
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class RoomServiceTest : TrixnityBaseTest() {
+class RoomServiceTest : TrixnityBaseTest2() {
 
     private val room = simpleRoom.roomId
 
-    private val testScope = TestScope()
-
-    private val roomStore = deferredLazy { testScope.getInMemoryRoomStore() }
-    private val roomStateStore = deferredLazy { testScope.getInMemoryRoomStateStore() }
-    private val roomAccountDataStore = deferredLazy { testScope.getInMemoryRoomAccountDataStore() }
-    private val roomTimelineStore = deferredLazy { testScope.getInMemoryRoomTimelineStore() }
-    private val roomOutboxMessageStore = deferredLazy { testScope.getInMemoryRoomOutboxMessageStore() }
+    private val roomStore = getInMemoryRoomStore()
+    private val roomOutboxMessageStore = getInMemoryRoomOutboxMessageStore()
+    private val roomTimelineStore = getInMemoryRoomTimelineStore()
 
     private val mediaServiceMock = MediaServiceMock()
     private val roomEventDecryptionServiceMock = RoomEventEncryptionServiceMock()
 
     private val currentSyncState = MutableStateFlow(SyncState.STOPPED)
+    private val api = mockMatrixClientServerApiClient()
 
-    private val cut = deferredLazy {
-        val api = testScope.mockMatrixClientServerApiClient().first
-
-        RoomServiceImpl(
-            api = api,
-            roomStore = roomStore(),
-            roomStateStore = roomStateStore(),
-            roomAccountDataStore = roomAccountDataStore(),
-            roomTimelineStore = roomTimelineStore(),
-            roomOutboxMessageStore = roomOutboxMessageStore(),
-            roomEventEncryptionServices = listOf(roomEventDecryptionServiceMock),
-            mediaService = mediaServiceMock,
-            forgetRoomService = {},
-            userInfo = simpleUserInfo,
-            timelineEventHandler = TimelineEventHandlerMock(),
-            clock = testScope.TestClock(),
-            config = MatrixClientConfiguration(),
-            typingEventHandler = TypingEventHandlerImpl(api),
-            currentSyncState = CurrentSyncState(currentSyncState),
-            scope = testScope.backgroundScope
-        )
-    }
+    private val cut = RoomServiceImpl(
+        api = api,
+        roomStore = roomStore,
+        roomStateStore = getInMemoryRoomStateStore(),
+        roomAccountDataStore = getInMemoryRoomAccountDataStore(),
+        roomTimelineStore = roomTimelineStore,
+        roomOutboxMessageStore = roomOutboxMessageStore,
+        roomEventEncryptionServices = listOf(roomEventDecryptionServiceMock),
+        mediaService = mediaServiceMock,
+        forgetRoomService = {},
+        userInfo = simpleUserInfo,
+        timelineEventHandler = TimelineEventHandlerMock(),
+        clock = testScope.testClock,
+        config = MatrixClientConfiguration(),
+        typingEventHandler = TypingEventHandlerImpl(api),
+        currentSyncState = CurrentSyncState(currentSyncState),
+        scope = testScope.backgroundScope
+    )
 
     private val eventId = EventId("\$event1")
     private val session = "SESSION"
@@ -147,9 +140,9 @@ class RoomServiceTest : TrixnityBaseTest() {
 
 
     @Test
-    fun `getTimelineEvent » event not in database » try fill gaps until found`() = testScope.runTest {
+    fun `getTimelineEvent » event not in database » try fill gaps until found`() = runTest {
         val lastEventId = EventId("\$eventWorld")
-        roomStore().update(room) { simpleRoom.copy(lastEventId = lastEventId) }
+        roomStore.update(room) { simpleRoom.copy(lastEventId = lastEventId) }
         currentSyncState.value = RUNNING
         val event = MessageEvent(
             RoomMessageEventContent.TextBased.Text("hello"),
@@ -158,7 +151,7 @@ class RoomServiceTest : TrixnityBaseTest() {
             room,
             1
         )
-        roomTimelineStore().addAll(
+        roomTimelineStore.addAll(
             listOf(
                 TimelineEvent(
                     event = MessageEvent(
@@ -174,8 +167,8 @@ class RoomServiceTest : TrixnityBaseTest() {
                 )
             )
         )
-        val timelineEventFlow = cut().getTimelineEvent(room, eventId)
-        roomTimelineStore().addAll(
+        val timelineEventFlow = cut.getTimelineEvent(room, eventId)
+        roomTimelineStore.addAll(
             listOf(
                 TimelineEvent(
                     event = event,
@@ -196,15 +189,15 @@ class RoomServiceTest : TrixnityBaseTest() {
 
     private fun shouldJustReturnEvent(
         timelineEvent: TimelineEvent
-    ) = testScope.runTest {
-        roomTimelineStore().addAll(listOf(timelineEvent))
-        cut().getTimelineEvent(room, eventId).first() shouldBe timelineEvent
+    ) = runTest {
+        roomTimelineStore.addAll(listOf(timelineEvent))
+        cut.getTimelineEvent(room, eventId).first() shouldBe timelineEvent
 
         // event gets changed later (e.g. redaction)
-        roomTimelineStore().addAll(listOf(encryptedTimelineEvent))
-        val result = cut().getTimelineEvent(room, eventId)
+        roomTimelineStore.addAll(listOf(encryptedTimelineEvent))
+        val result = cut.getTimelineEvent(room, eventId)
         delay(20)
-        roomTimelineStore().addAll(listOf(timelineEvent))
+        roomTimelineStore.addAll(listOf(timelineEvent))
         delay(20)
         result.first() shouldBe timelineEvent
     }
@@ -238,11 +231,11 @@ class RoomServiceTest : TrixnityBaseTest() {
     )
 
     @Test
-    fun `getTimelineEvent » event can be decrypted » decrypt event`() = testScope.runTest {
+    fun `getTimelineEvent » event can be decrypted » decrypt event`() = runTest {
         val expectedDecryptedEvent = RoomMessageEventContent.TextBased.Text("decrypted")
         roomEventDecryptionServiceMock.returnDecrypt = Result.success(expectedDecryptedEvent)
-        roomTimelineStore().addAll(listOf(encryptedTimelineEvent))
-        val result = cut().getTimelineEvent(room, eventId)
+        roomTimelineStore.addAll(listOf(encryptedTimelineEvent))
+        val result = cut.getTimelineEvent(room, eventId)
             .first { it?.content?.getOrNull() != null }
         assertSoftly(result) {
             assertNotNull(this)
@@ -252,48 +245,48 @@ class RoomServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `getTimelineEvent » event can be decrypted » decrypt event only once`() = testScope.runTest {
+    fun `getTimelineEvent » event can be decrypted » decrypt event only once`() = runTest {
         val expectedDecryptedEvent = RoomMessageEventContent.TextBased.Text("decrypted")
         roomEventDecryptionServiceMock.returnDecrypt = Result.success(expectedDecryptedEvent)
-        roomTimelineStore().addAll(listOf(encryptedTimelineEvent))
+        roomTimelineStore.addAll(listOf(encryptedTimelineEvent))
 
         repeat(100) {
-            cut().getTimelineEvent(room, eventId)
+            cut.getTimelineEvent(room, eventId)
                 .first { it?.content?.getOrNull() != null }
         }
         roomEventDecryptionServiceMock.decryptCounter shouldBe 1
     }
 
     @Test
-    fun `getTimelineEvent » event can be decrypted » timeout when decryption takes too long`() = testScope.runTest {
+    fun `getTimelineEvent » event can be decrypted » timeout when decryption takes too long`() = runTest {
         roomEventDecryptionServiceMock.decryptDelay = 10.seconds
         roomEventDecryptionServiceMock.returnDecrypt = null
-        roomTimelineStore().addAll(listOf(encryptedTimelineEvent))
-        val result = async { cut().getTimelineEvent(room, eventId) { decryptionTimeout = ZERO }.collect() }
+        roomTimelineStore.addAll(listOf(encryptedTimelineEvent))
+        val result = async { cut.getTimelineEvent(room, eventId) { decryptionTimeout = ZERO }.collect() }
         result.job.children.count() shouldBe 0 // there are no decryption jobs
         result.cancel()
     }
 
     @Test
-    fun `getTimelineEvent » event can be decrypted » retry on decryption timeout`() = testScope.runTest {
+    fun `getTimelineEvent » event can be decrypted » retry on decryption timeout`() = runTest {
         roomEventDecryptionServiceMock.decryptDelay = 10.seconds
         roomEventDecryptionServiceMock.returnDecrypt = null
-        roomTimelineStore().addAll(listOf(encryptedTimelineEvent))
+        roomTimelineStore.addAll(listOf(encryptedTimelineEvent))
         withTimeoutOrNull(100.milliseconds) {
-            cut().getTimelineEvent(room, eventId) { decryptionTimeout = 50.milliseconds }.collect()
+            cut.getTimelineEvent(room, eventId) { decryptionTimeout = 50.milliseconds }.collect()
         }
         withTimeoutOrNull(100.milliseconds) {
-            cut().getTimelineEvent(room, eventId) { decryptionTimeout = 50.milliseconds }.collect()
+            cut.getTimelineEvent(room, eventId) { decryptionTimeout = 50.milliseconds }.collect()
         }
         roomEventDecryptionServiceMock.decryptCounter shouldBe 2
     }
 
     @Test
-    fun `getTimelineEvent » event can be decrypted » handle error`() = testScope.runTest {
+    fun `getTimelineEvent » event can be decrypted » handle error`() = runTest {
         roomEventDecryptionServiceMock.returnDecrypt =
             Result.failure(OlmEncryptionService.DecryptMegolmError.MegolmKeyUnknownMessageIndex)
-        roomTimelineStore().addAll(listOf(encryptedTimelineEvent))
-        val result = cut().getTimelineEvent(room, eventId)
+        roomTimelineStore.addAll(listOf(encryptedTimelineEvent))
+        val result = cut.getTimelineEvent(room, eventId)
             .first { it?.content?.isFailure == true }
         assertSoftly(result) {
             assertNotNull(this)
@@ -305,23 +298,23 @@ class RoomServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `getTimelineEvent » content has been replaced » replace content with content of other timeline event`() =
-        testScope.runTest {
-            roomTimelineStore().addAll(listOf(timelineEvent, replaceTimelineEvent))
-            cut().getTimelineEvent(room, eventId).first() shouldBe timelineEvent.copy(
+        runTest {
+            roomTimelineStore.addAll(listOf(timelineEvent, replaceTimelineEvent))
+            cut.getTimelineEvent(room, eventId).first() shouldBe timelineEvent.copy(
                 content = Result.success(RoomMessageEventContent.TextBased.Text("edited hi"))
             )
         }
 
     @Test
-    fun `getTimelineEvent » content has been replaced » not replace content when disabled`() = testScope.runTest {
-        roomTimelineStore().addAll(listOf(timelineEvent, replaceTimelineEvent))
-        cut().getTimelineEvent(room, eventId) { allowReplaceContent = false }.first() shouldBe timelineEvent.copy(
+    fun `getTimelineEvent » content has been replaced » not replace content when disabled`() = runTest {
+        roomTimelineStore.addAll(listOf(timelineEvent, replaceTimelineEvent))
+        cut.getTimelineEvent(room, eventId) { allowReplaceContent = false }.first() shouldBe timelineEvent.copy(
             content = Result.success(RoomMessageEventContent.TextBased.Text("hi"))
         )
     }
 
     @Test
-    fun `getTimelineEvent » content has been replaced » not replace when redacted`() = testScope.runTest {
+    fun `getTimelineEvent » content has been replaced » not replace when redacted`() = runTest {
         val redactedTimelineEvent = TimelineEvent(
             event = MessageEvent(
                 RedactedEventContent("m.room.message"),
@@ -343,12 +336,12 @@ class RoomServiceTest : TrixnityBaseTest() {
             nextEventId = null,
             gap = null
         )
-        roomTimelineStore().addAll(listOf(redactedTimelineEvent, replaceTimelineEvent))
-        cut().getTimelineEvent(room, eventId).first() shouldBe redactedTimelineEvent
+        roomTimelineStore.addAll(listOf(redactedTimelineEvent, replaceTimelineEvent))
+        cut.getTimelineEvent(room, eventId).first() shouldBe redactedTimelineEvent
     }
 
     @Test
-    fun `getLastTimelineEvent » return last event of room`() = testScope.runTest {
+    fun `getLastTimelineEvent » return last event of room`() = runTest {
         val initialRoom = Room(room, lastEventId = null)
         val event1 = textEvent(1)
         val event2 = textEvent(2)
@@ -359,12 +352,12 @@ class RoomServiceTest : TrixnityBaseTest() {
             nextEventId = null,
             gap = null
         )
-        roomTimelineStore().addAll(listOf(event2Timeline))
+        roomTimelineStore.addAll(listOf(event2Timeline))
         val result = async {
-            cut().getLastTimelineEvent(room).take(3).toList()
+            cut.getLastTimelineEvent(room).take(3).toList()
         }
 
-        with(roomStore()) {
+        with(roomStore) {
             delay(50)
             update(room) { initialRoom }
             delay(50)
@@ -379,13 +372,13 @@ class RoomServiceTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun `sendMessage » just save message in store for later use`() = testScope.runTest {
+    fun `sendMessage » just save message in store for later use`() = runTest {
         val content = RoomMessageEventContent.TextBased.Text("hi")
-        cut().sendMessage(room) {
+        cut.sendMessage(room) {
             contentBuilder = { content }
         }
         retry(100, 3_000.milliseconds, 30.milliseconds) {// we need this, because the cache may not be fast enough
-            val outboundMessages = roomOutboxMessageStore().getAll().flattenValues().first()
+            val outboundMessages = roomOutboxMessageStore.getAll().flattenValues().first()
             outboundMessages shouldHaveSize 1
             assertSoftly(outboundMessages.first()) {
                 roomId shouldBe room

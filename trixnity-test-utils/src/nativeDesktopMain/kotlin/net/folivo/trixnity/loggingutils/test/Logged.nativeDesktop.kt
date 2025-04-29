@@ -1,4 +1,4 @@
 package net.folivo.trixnity.loggingutils.test
 
-actual val supportsQualifiedName: Boolean
-    get() = true
+actual val runningUnderKarma: Boolean
+    get() = false

@@ -34,19 +34,17 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.crypto.SecretType.M_CROSS_SIGNING_SELF_SIGNING
 import net.folivo.trixnity.crypto.SecretType.M_CROSS_SIGNING_USER_SIGNING
-import net.folivo.trixnity.crypto.sign.VerifyResult
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.scheduleSetup
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class KeyServiceTest : BaseTest() {
+class KeyServiceTest : TrixnityBaseTest2() {
     private val alice = UserId("alice", "server")
     private val aliceDevice = "ALICEDEVICE"
 
-
-    private val olmSign = SignServiceMock().apply {
-        returnVerify = VerifyResult.Valid
-    }
     private val signServiceMock = SignServiceMock()
     private val roomServiceMock = RoomServiceMock()
     private val keyBackupServiceMock = KeyBackupServiceMock()
@@ -80,62 +78,63 @@ class KeyServiceTest : BaseTest() {
     private var setCrossSigningKeysCalled = false
 
     init {
-        scheduleSetup {
-            apiConfig.endpoints {
-                matrixJsonEndpoint(
-                    SetGlobalAccountData(alice, "m.secret_storage.key.*"),
-                ) {
-                    it.shouldBeInstanceOf<AesHmacSha2Key>()
-                    it.iv shouldNot beEmpty()
-                    it.mac shouldNot beEmpty()
-                    capturedPassphrase = it.passphrase
-                    secretKeyEventContentCalled = true
-                }
-                matrixJsonEndpoint(
-                    SetGlobalAccountData(alice, "m.secret_storage.default_key")
-                ) {
-                    it.shouldBeInstanceOf<DefaultSecretKeyEventContent>()
-                    it.key.length shouldBeGreaterThan 10
-                    defaultSecretKeyEventContentCalled = true
-                }
-                matrixJsonEndpoint(
-                    SetGlobalAccountData(alice, "m.cross_signing.master")
-                ) {
-                    it.shouldBeInstanceOf<MasterKeyEventContent>()
-                    val encrypted = it.encrypted.values.first()
-                    encrypted.shouldBeInstanceOf<JsonObject>()
-                    encrypted["iv"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
-                    encrypted["mac"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
-                    masterKeyEventContentCalled = true
-                }
-                matrixJsonEndpoint(
-                    SetGlobalAccountData(alice, "m.cross_signing.user_signing")
-                ) {
-                    it.shouldBeInstanceOf<UserSigningKeyEventContent>()
-                    val encrypted = it.encrypted.values.first()
-                    encrypted.shouldBeInstanceOf<JsonObject>()
-                    encrypted["iv"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
-                    encrypted["mac"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
-                    userSigningKeyEventContentCalled = true
-                }
-                matrixJsonEndpoint(
-                    SetGlobalAccountData(alice, "m.cross_signing.self_signing")
-                ) {
-                    it.shouldBeInstanceOf<SelfSigningKeyEventContent>()
-                    val encrypted = it.encrypted.values.first()
-                    encrypted.shouldBeInstanceOf<JsonObject>()
-                    encrypted["iv"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
-                    encrypted["mac"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
-                    selfSigningKeyEventContentCalled = true
-                }
-                matrixJsonEndpoint(SetCrossSigningKeys()) {
-                    it.request.masterKey shouldNotBe null
-                    it.request.selfSigningKey shouldNotBe null
-                    it.request.userSigningKey shouldNotBe null
-                    setCrossSigningKeysCalled = true
-                    ResponseWithUIA.Success(Unit)
-                }
+        apiConfig.endpoints {
+            matrixJsonEndpoint(
+                SetGlobalAccountData(alice, "m.secret_storage.key.*"),
+            ) {
+                it.shouldBeInstanceOf<AesHmacSha2Key>()
+                it.iv shouldNot beEmpty()
+                it.mac shouldNot beEmpty()
+                capturedPassphrase = it.passphrase
+                secretKeyEventContentCalled = true
             }
+            matrixJsonEndpoint(
+                SetGlobalAccountData(alice, "m.secret_storage.default_key")
+            ) {
+                it.shouldBeInstanceOf<DefaultSecretKeyEventContent>()
+                it.key.length shouldBeGreaterThan 10
+                defaultSecretKeyEventContentCalled = true
+            }
+            matrixJsonEndpoint(
+                SetGlobalAccountData(alice, "m.cross_signing.master")
+            ) {
+                it.shouldBeInstanceOf<MasterKeyEventContent>()
+                val encrypted = it.encrypted.values.first()
+                encrypted.shouldBeInstanceOf<JsonObject>()
+                encrypted["iv"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
+                encrypted["mac"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
+                masterKeyEventContentCalled = true
+            }
+            matrixJsonEndpoint(
+                SetGlobalAccountData(alice, "m.cross_signing.user_signing")
+            ) {
+                it.shouldBeInstanceOf<UserSigningKeyEventContent>()
+                val encrypted = it.encrypted.values.first()
+                encrypted.shouldBeInstanceOf<JsonObject>()
+                encrypted["iv"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
+                encrypted["mac"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
+                userSigningKeyEventContentCalled = true
+            }
+            matrixJsonEndpoint(
+                SetGlobalAccountData(alice, "m.cross_signing.self_signing")
+            ) {
+                it.shouldBeInstanceOf<SelfSigningKeyEventContent>()
+                val encrypted = it.encrypted.values.first()
+                encrypted.shouldBeInstanceOf<JsonObject>()
+                encrypted["iv"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
+                encrypted["mac"].shouldBeInstanceOf<JsonPrimitive>().content shouldNot beEmpty()
+                selfSigningKeyEventContentCalled = true
+            }
+            matrixJsonEndpoint(SetCrossSigningKeys()) {
+                it.request.masterKey shouldNotBe null
+                it.request.selfSigningKey shouldNotBe null
+                it.request.userSigningKey shouldNotBe null
+                setCrossSigningKeysCalled = true
+                ResponseWithUIA.Success(Unit)
+            }
+        }
+
+        scheduleSetup {
             keyStore.updateCrossSigningKeys(alice) {
                 setOf(
                     StoredCrossSigningKeys(
@@ -166,7 +165,7 @@ class KeyServiceTest : BaseTest() {
     }
 
     @Test
-    fun `bootstrapCrossSigning » successfull » bootstrap`() = runTestWithSetup {
+    fun `bootstrapCrossSigning » successfull » bootstrap`() = runTest {
         backgroundScope.launch {
             keyStore.getOutdatedKeysFlow().first { it.contains(alice) }
             keyStore.updateOutdatedKeys { setOf() }
@@ -210,7 +209,7 @@ class KeyServiceTest : BaseTest() {
     }
 
     @Test
-    fun `bootstrapCrossSigning » successfull » bootstrap from passphrase`() = runTestWithSetup {
+    fun `bootstrapCrossSigning » successfull » bootstrap from passphrase`() = runTest {
         backgroundScope.launch {
             keyStore.getOutdatedKeysFlow().first { it.contains(alice) }
             keyStore.updateOutdatedKeys { setOf() }

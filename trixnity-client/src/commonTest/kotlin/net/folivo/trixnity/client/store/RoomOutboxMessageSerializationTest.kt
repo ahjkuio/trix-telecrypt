@@ -1,17 +1,17 @@
 package net.folivo.trixnity.client.store
 
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
 import net.folivo.trixnity.client.trimToFlatJson
 import net.folivo.trixnity.core.ErrorResponse
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class RoomOutboxMessageSerializationTest : TrixnityBaseTest() {
+class RoomOutboxMessageSerializationTest : TrixnityBaseTest2() {
     private val json = createMatrixEventJson()
 
     private val roomOutboxMessage = RoomOutboxMessage(

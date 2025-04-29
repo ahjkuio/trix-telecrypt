@@ -1,48 +1,43 @@
 package net.folivo.trixnity.client.verification
 
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.client.TestClock
 import net.folivo.trixnity.core.model.events.m.key.verification.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationCancelEventContent.Code
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.runTest
+import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class UtilsTest : TrixnityBaseTest() {
-    
-    private val testScope = TestScope().apply { 
-        advanceTimeBy(10.days)
+class UtilsTest : TrixnityBaseTest2() {
+
+    init {
+        testScope.testScheduler.advanceTimeBy(10.days)
     }
-    private val clock = testScope.TestClock()
 
     @Test
     fun `isVerificationRequestActive » return false when older then 10 minutes`() = runTest {
         isVerificationRequestActive(
-            (clock.now() - 11.minutes).toEpochMilliseconds(),
-            clock
+            (testClock.now() - 11.minutes).toEpochMilliseconds(),
+            testClock
         ) shouldBe false
     }
 
     @Test
     fun `isVerificationRequestActive » return false when older newer 10 minutes`() = runTest {
         isVerificationRequestActive(
-            (clock.now() + 6.minutes).toEpochMilliseconds(),
-            clock
+            (testClock.now() + 6.minutes).toEpochMilliseconds(),
+            testClock
         ) shouldBe false
     }
 
     @Test
     fun `isVerificationRequestActive » return false when state is cancel`() = runTest {
         isVerificationRequestActive(
-            clock.now().toEpochMilliseconds(),
-            clock,
+            testClock.now().toEpochMilliseconds(),
+            testClock,
             ActiveVerificationState.Cancel(VerificationCancelEventContent(Code.User, "", null, null), false)
         ) shouldBe false
     }
@@ -50,8 +45,8 @@ class UtilsTest : TrixnityBaseTest() {
     @Test
     fun `isVerificationRequestActive » return false when state is done`() = runTest {
         isVerificationRequestActive(
-            clock.now().toEpochMilliseconds(),
-            clock,
+            testClock.now().toEpochMilliseconds(),
+            testClock,
             ActiveVerificationState.Done
         ) shouldBe false
     }
@@ -59,8 +54,8 @@ class UtilsTest : TrixnityBaseTest() {
     @Test
     fun `isVerificationRequestActive » return true when active`() = runTest {
         isVerificationRequestActive(
-            clock.now().toEpochMilliseconds(),
-            clock,
+            testClock.now().toEpochMilliseconds(),
+            testClock,
             ActiveVerificationState.Ready("", setOf(), null, "t") {}
         ) shouldBe true
     }
