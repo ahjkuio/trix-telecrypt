@@ -31,7 +31,7 @@ import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventConten
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.olm.OlmInboundGroupSession
@@ -44,7 +44,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest2() {
+class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
     private val aliceDevice = "ALICEDEVICE"

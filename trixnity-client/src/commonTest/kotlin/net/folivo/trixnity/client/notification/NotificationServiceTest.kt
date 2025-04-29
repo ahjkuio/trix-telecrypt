@@ -37,7 +37,7 @@ import net.folivo.trixnity.core.model.push.PushCondition
 import net.folivo.trixnity.core.model.push.PushRule
 import net.folivo.trixnity.core.model.push.PushRuleSet
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -45,7 +45,7 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class NotificationServiceTest : TrixnityBaseTest2() {
+class NotificationServiceTest : TrixnityBaseTest() {
 
     private val roomStore = getInMemoryRoomStore { update(roomId) { Room(roomId) } }
     private val roomStateStore = getInMemoryRoomStateStore()

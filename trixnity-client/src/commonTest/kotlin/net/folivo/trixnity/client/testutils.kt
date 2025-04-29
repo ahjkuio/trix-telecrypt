@@ -26,7 +26,7 @@ import net.folivo.trixnity.core.serialization.createDefaultEventContentSerialize
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
 import net.folivo.trixnity.core.serialization.events.EventContentSerializerMappings
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.scheduleSetup
 import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
@@ -42,7 +42,7 @@ val simpleRoom = Room(RoomId("room", "server"), lastEventId = EventId("\$event")
 val simpleUserInfo =
     UserInfo(UserId("me", "server"), "myDevice", Key.Ed25519Key(null, ""), Key.Curve25519Key(null, ""))
 
-fun TrixnityBaseTest2.mockMatrixClientServerApiClient(
+fun TrixnityBaseTest.mockMatrixClientServerApiClient(
     config: PortableMockEngineConfig = PortableMockEngineConfig(),
     json: Json = createMatrixEventJson(),
     contentMappings: EventContentSerializerMappings = createDefaultEventContentSerializerMappings(),
@@ -59,7 +59,7 @@ fun TrixnityBaseTest2.mockMatrixClientServerApiClient(
         syncCoroutineScope = testScope.backgroundScope,
     )
 
-fun TrixnityBaseTest2.getInMemoryAccountStore(setup: suspend AccountStore.() -> Unit = {}) = AccountStore(
+fun TrixnityBaseTest.getInMemoryAccountStore(setup: suspend AccountStore.() -> Unit = {}) = AccountStore(
     InMemoryAccountRepository(),
     RepositoryTransactionManagerMock(),
     ObservableCacheStatisticCollector(),
@@ -88,7 +88,7 @@ fun TrixnityBaseTest2.getInMemoryAccountStore(setup: suspend AccountStore.() -> 
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryServerDataStore(setup: suspend ServerDataStore.() -> Unit = {}) = ServerDataStore(
+fun TrixnityBaseTest.getInMemoryServerDataStore(setup: suspend ServerDataStore.() -> Unit = {}) = ServerDataStore(
     InMemoryServerDataRepository().apply {
         scheduleSetup {
             save(
@@ -108,7 +108,7 @@ fun TrixnityBaseTest2.getInMemoryServerDataStore(setup: suspend ServerDataStore.
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryRoomAccountDataStore(setup: suspend RoomAccountDataStore.() -> Unit = {}) =
+fun TrixnityBaseTest.getInMemoryRoomAccountDataStore(setup: suspend RoomAccountDataStore.() -> Unit = {}) =
     RoomAccountDataStore(
         InMemoryRoomAccountDataRepository(),
         RepositoryTransactionManagerMock(),
@@ -124,7 +124,7 @@ fun TrixnityBaseTest2.getInMemoryRoomAccountDataStore(setup: suspend RoomAccount
         }
     }
 
-fun TrixnityBaseTest2.getInMemoryGlobalAccountDataStore(setup: suspend GlobalAccountDataStore.() -> Unit = {}) =
+fun TrixnityBaseTest.getInMemoryGlobalAccountDataStore(setup: suspend GlobalAccountDataStore.() -> Unit = {}) =
     GlobalAccountDataStore(
         InMemoryGlobalAccountDataRepository(),
         RepositoryTransactionManagerMock(),
@@ -140,7 +140,7 @@ fun TrixnityBaseTest2.getInMemoryGlobalAccountDataStore(setup: suspend GlobalAcc
         }
     }
 
-fun TrixnityBaseTest2.getInMemoryOlmStore(setup: suspend OlmCryptoStore.() -> Unit = {}) = OlmCryptoStore(
+fun TrixnityBaseTest.getInMemoryOlmStore(setup: suspend OlmCryptoStore.() -> Unit = {}) = OlmCryptoStore(
     InMemoryOlmAccountRepository(),
     InMemoryOlmForgetFallbackKeyAfterRepository(),
     InMemoryOlmSessionRepository(),
@@ -159,7 +159,7 @@ fun TrixnityBaseTest2.getInMemoryOlmStore(setup: suspend OlmCryptoStore.() -> Un
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryKeyStore(setup: suspend KeyStore.() -> Unit = {}) = KeyStore(
+fun TrixnityBaseTest.getInMemoryKeyStore(setup: suspend KeyStore.() -> Unit = {}) = KeyStore(
     InMemoryOutdatedKeysRepository(),
     InMemoryDeviceKeysRepository(),
     InMemoryCrossSigningKeysRepository(),
@@ -180,7 +180,7 @@ fun TrixnityBaseTest2.getInMemoryKeyStore(setup: suspend KeyStore.() -> Unit = {
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryRoomStore(setup: suspend RoomStore.() -> Unit = {}) = RoomStore(
+fun TrixnityBaseTest.getInMemoryRoomStore(setup: suspend RoomStore.() -> Unit = {}) = RoomStore(
     InMemoryRoomRepository(),
     RepositoryTransactionManagerMock(),
     MatrixClientConfiguration(),
@@ -194,7 +194,7 @@ fun TrixnityBaseTest2.getInMemoryRoomStore(setup: suspend RoomStore.() -> Unit =
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryRoomTimelineStore(setup: suspend RoomTimelineStore.() -> Unit = {}) = RoomTimelineStore(
+fun TrixnityBaseTest.getInMemoryRoomTimelineStore(setup: suspend RoomTimelineStore.() -> Unit = {}) = RoomTimelineStore(
     InMemoryTimelineEventRepository(),
     InMemoryTimelineEventRelationRepository(),
     RepositoryTransactionManagerMock(),
@@ -209,7 +209,7 @@ fun TrixnityBaseTest2.getInMemoryRoomTimelineStore(setup: suspend RoomTimelineSt
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryRoomStateStore(setup: suspend RoomStateStore.() -> Unit = {}) = RoomStateStore(
+fun TrixnityBaseTest.getInMemoryRoomStateStore(setup: suspend RoomStateStore.() -> Unit = {}) = RoomStateStore(
     InMemoryRoomStateRepository(),
     RepositoryTransactionManagerMock(),
     DefaultEventContentSerializerMappings,
@@ -224,7 +224,7 @@ fun TrixnityBaseTest2.getInMemoryRoomStateStore(setup: suspend RoomStateStore.()
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryRoomUserStore(setup: suspend RoomUserStore.() -> Unit = {}) = RoomUserStore(
+fun TrixnityBaseTest.getInMemoryRoomUserStore(setup: suspend RoomUserStore.() -> Unit = {}) = RoomUserStore(
     InMemoryRoomUserRepository(),
     InMemoryRoomUserReceiptsRepository(),
     RepositoryTransactionManagerMock(),
@@ -239,7 +239,7 @@ fun TrixnityBaseTest2.getInMemoryRoomUserStore(setup: suspend RoomUserStore.() -
     }
 }
 
-fun TrixnityBaseTest2.getInMemoryMediaCacheMapping(setup: suspend MediaCacheMappingStore.() -> Unit = {}) =
+fun TrixnityBaseTest.getInMemoryMediaCacheMapping(setup: suspend MediaCacheMappingStore.() -> Unit = {}) =
     MediaCacheMappingStore(
         InMemoryMediaCacheMappingRepository(),
         RepositoryTransactionManagerMock(),
@@ -254,7 +254,7 @@ fun TrixnityBaseTest2.getInMemoryMediaCacheMapping(setup: suspend MediaCacheMapp
         }
     }
 
-fun TrixnityBaseTest2.getInMemoryRoomOutboxMessageStore(setup: suspend RoomOutboxMessageStore.() -> Unit = {}) =
+fun TrixnityBaseTest.getInMemoryRoomOutboxMessageStore(setup: suspend RoomOutboxMessageStore.() -> Unit = {}) =
     RoomOutboxMessageStore(
         InMemoryRoomOutboxMessageRepository(),
         RepositoryTransactionManagerMock(),
@@ -278,7 +278,7 @@ fun TestScope.clearOutdatedKeys(keyStoreBuilder: () -> KeyStore) {
     }
 }
 
-fun TrixnityBaseTest2.clearOutdatedKeys(keyStoreBuilder: () -> KeyStore) {
+fun TrixnityBaseTest.clearOutdatedKeys(keyStoreBuilder: () -> KeyStore) {
     val keyStore = keyStoreBuilder()
     testScope.backgroundScope.launch {
         keyStore.getOutdatedKeysFlow().filter { it.isNotEmpty() }.collect {

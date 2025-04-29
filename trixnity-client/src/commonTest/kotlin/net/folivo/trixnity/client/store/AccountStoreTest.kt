@@ -7,12 +7,12 @@ import net.folivo.trixnity.client.store.cache.ObservableCacheStatisticCollector
 import net.folivo.trixnity.client.store.repository.AccountRepository
 import net.folivo.trixnity.client.store.repository.InMemoryAccountRepository
 import net.folivo.trixnity.core.model.UserId
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class AccountStoreTest : TrixnityBaseTest2() {
+class AccountStoreTest : TrixnityBaseTest() {
 
     private val repository = InMemoryAccountRepository() as AccountRepository
     private val cut = AccountStore(

@@ -53,7 +53,7 @@ import net.folivo.trixnity.core.model.keys.Key.Curve25519Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.olm.OlmLibraryException
@@ -65,7 +65,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class VerificationServiceTest : TrixnityBaseTest2() {
+class VerificationServiceTest : TrixnityBaseTest() {
 
     init {
         testScope.testScheduler.advanceTimeBy(10.days)

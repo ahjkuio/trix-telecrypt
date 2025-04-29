@@ -18,11 +18,11 @@ import net.folivo.trixnity.core.model.events.m.room.Membership.LEAVE
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class UserServiceTest : TrixnityBaseTest2() {
+class UserServiceTest : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val me = UserId("me", "server")

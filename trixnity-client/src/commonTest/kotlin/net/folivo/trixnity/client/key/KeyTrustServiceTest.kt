@@ -32,7 +32,7 @@ import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.createAesHmacSha2MacFromKey
 import net.folivo.trixnity.crypto.key.encryptSecret
 import net.folivo.trixnity.crypto.sign.VerifyResult
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.getValue
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.suspendLazy
@@ -44,7 +44,7 @@ import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import kotlin.random.Random
 import kotlin.test.Test
 
-class KeyTrustServiceTest : TrixnityBaseTest2() {
+class KeyTrustServiceTest : TrixnityBaseTest() {
     private val alice = UserId("alice", "server")
     private val aliceDevice = "ALICE_DEVICE"
     private val bob = UserId("bob", "server")

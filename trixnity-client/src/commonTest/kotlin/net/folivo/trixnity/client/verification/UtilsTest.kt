@@ -4,14 +4,14 @@ import io.kotest.matchers.shouldBe
 import net.folivo.trixnity.core.model.events.m.key.verification.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationCancelEventContent.Code
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
-class UtilsTest : TrixnityBaseTest2() {
+class UtilsTest : TrixnityBaseTest() {
 
     init {
         testScope.testScheduler.advanceTimeBy(10.days)

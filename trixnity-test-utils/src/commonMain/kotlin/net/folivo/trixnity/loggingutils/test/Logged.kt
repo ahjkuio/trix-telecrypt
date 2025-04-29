@@ -212,8 +212,6 @@ interface CoroutineTest {
     val testScope: TestScope
 }
 
-open class TrixnityBaseTest : TrixnityLogged
-
-open class TrixnityBaseTest2: TrixnityLogged, CoroutineTest {
+open class TrixnityBaseTest: TrixnityLogged, CoroutineTest {
     override val testScope = TestScope(ScheduledTasksContext())
 }

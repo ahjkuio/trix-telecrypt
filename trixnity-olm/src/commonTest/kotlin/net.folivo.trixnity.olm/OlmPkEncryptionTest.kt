@@ -2,8 +2,8 @@ package net.folivo.trixnity.olm
 
 import io.kotest.matchers.shouldNot
 import io.kotest.matchers.string.beBlank
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
 class OlmPkEncryptionTest : TrixnityBaseTest() {

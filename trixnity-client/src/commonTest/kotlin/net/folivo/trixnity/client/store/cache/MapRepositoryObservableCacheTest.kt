@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.*
 import net.folivo.trixnity.client.flatten
 import net.folivo.trixnity.client.store.repository.InMemoryMapRepository
 import net.folivo.trixnity.client.store.repository.RepositoryTransactionManager
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
@@ -17,7 +17,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.measureTimedValue
 
-class MapRepositoryObservableCacheTest : TrixnityBaseTest2() {
+class MapRepositoryObservableCacheTest : TrixnityBaseTest() {
 
     private val repository = object : InMemoryMapRepository<String, String, String>() {
         override fun serializeKey(firstKey: String, secondKey: String): String = firstKey + secondKey

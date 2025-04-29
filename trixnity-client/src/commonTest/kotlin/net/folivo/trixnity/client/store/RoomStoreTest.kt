@@ -10,13 +10,13 @@ import net.folivo.trixnity.client.store.cache.ObservableCacheStatisticCollector
 import net.folivo.trixnity.client.store.repository.InMemoryRoomRepository
 import net.folivo.trixnity.client.store.repository.RoomRepository
 import net.folivo.trixnity.core.model.RoomId
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
 
-class RoomStoreTest : TrixnityBaseTest2() {
+class RoomStoreTest : TrixnityBaseTest() {
 
     private val roomRepository = InMemoryRoomRepository() as RoomRepository
     private val cut = RoomStore(

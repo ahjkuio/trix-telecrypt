@@ -18,11 +18,11 @@ import net.folivo.trixnity.core.model.events.m.room.NameEventContent
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.core.serialization.events.DefaultEventContentSerializerMappings
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class TimelineEventSerializerTest : TrixnityBaseTest2() {
+class TimelineEventSerializerTest : TrixnityBaseTest() {
 
     private val json = createMatrixEventJson(customModule = SerializersModule {
         contextual(

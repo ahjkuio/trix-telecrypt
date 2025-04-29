@@ -8,8 +8,8 @@ import io.kotest.matchers.string.beBlank
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
 class OlmOutboundGroupSessionTest : TrixnityBaseTest() {

@@ -31,7 +31,7 @@ import net.folivo.trixnity.core.model.keys.keysOf
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService.EncryptOlmError
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import net.folivo.trixnity.olm.OlmLibraryException
@@ -41,7 +41,7 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ActiveDeviceVerificationTest : TrixnityBaseTest2() {
+class ActiveDeviceVerificationTest : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"

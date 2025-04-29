@@ -7,11 +7,11 @@ import net.folivo.trixnity.core.ErrorResponse
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class RoomOutboxMessageSerializationTest : TrixnityBaseTest2() {
+class RoomOutboxMessageSerializationTest : TrixnityBaseTest() {
     private val json = createMatrixEventJson()
 
     private val roomOutboxMessage = RoomOutboxMessage(

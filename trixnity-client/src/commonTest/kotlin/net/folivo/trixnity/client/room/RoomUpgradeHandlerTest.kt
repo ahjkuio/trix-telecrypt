@@ -13,13 +13,13 @@ import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.events.m.room.CreateEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership.INVITE
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class RoomUpgradeHandlerTest : TrixnityBaseTest2() {
+class RoomUpgradeHandlerTest : TrixnityBaseTest() {
 
     private val roomId1 = RoomId("room1", "server")
     private val roomId2 = RoomId("room2", "server")

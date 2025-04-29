@@ -17,11 +17,11 @@ import net.folivo.trixnity.core.model.events.m.RelationType
 import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class ForgetRoomsTest : TrixnityBaseTest2() {
+class ForgetRoomsTest : TrixnityBaseTest() {
 
     private val room = simpleRoom.roomId
 

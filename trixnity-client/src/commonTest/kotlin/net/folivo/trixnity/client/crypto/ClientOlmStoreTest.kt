@@ -15,11 +15,11 @@ import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.keys.SignedDeviceKeys
 import net.folivo.trixnity.core.model.keys.keysOf
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class ClientOlmStoreTest : TrixnityBaseTest2() {
+class ClientOlmStoreTest : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val aliceDevice = "ALICEDEVICE"

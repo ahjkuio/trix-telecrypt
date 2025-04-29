@@ -6,11 +6,11 @@ import net.folivo.trixnity.client.verification.ActiveVerificationState.TheirRequ
 import net.folivo.trixnity.core.model.events.m.key.verification.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationMethod.Sas
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStartEventContent.SasStartEventContent
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class ActiveVerificationStateTest : TrixnityBaseTest2() {
+class ActiveVerificationStateTest : TrixnityBaseTest() {
 
     @Test
     fun `TheirRequest » ready » send VerificationReadyEventContent`() = runTest {

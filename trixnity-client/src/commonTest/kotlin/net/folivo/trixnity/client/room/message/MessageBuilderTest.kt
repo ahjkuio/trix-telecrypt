@@ -19,12 +19,12 @@ import net.folivo.trixnity.core.model.events.m.Mentions
 import net.folivo.trixnity.core.model.events.m.ReactionEventContent
 import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.room.*
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.utils.toByteArrayFlow
 import kotlin.test.Test
 
-class MessageBuilderTest : TrixnityBaseTest2() {
+class MessageBuilderTest : TrixnityBaseTest() {
 
     private val ownUserId = UserId("me", "server")
     private val encryptedRoom = RoomId("encryptedRoom", "server")

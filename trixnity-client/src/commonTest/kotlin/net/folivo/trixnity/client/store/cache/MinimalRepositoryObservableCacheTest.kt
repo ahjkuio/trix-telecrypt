@@ -8,12 +8,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.folivo.trixnity.client.store.repository.InMemoryMinimalRepository
 import net.folivo.trixnity.client.store.repository.RepositoryTransactionManager
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class MinimalRepositoryObservableCacheTest : TrixnityBaseTest2() {
+class MinimalRepositoryObservableCacheTest : TrixnityBaseTest() {
 
     private val repository = object : InMemoryMinimalRepository<String, String>() {
         override fun serializeKey(key: String): String = key

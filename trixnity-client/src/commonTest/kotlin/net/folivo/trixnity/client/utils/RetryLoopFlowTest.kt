@@ -9,13 +9,13 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import net.folivo.trixnity.client.utils.RetryLoopFlowState.*
 import net.folivo.trixnity.clientserverapi.client.SyncState
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-class RetryLoopFlowTest : TrixnityBaseTest2() {
+class RetryLoopFlowTest : TrixnityBaseTest() {
 
     @Test
     fun `retryLoopFlow » requested state » RUN `() = runTest {

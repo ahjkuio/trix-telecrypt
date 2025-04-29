@@ -18,13 +18,13 @@ import net.folivo.trixnity.core.model.events.m.RoomKeyRequestEventContent
 import net.folivo.trixnity.core.model.events.m.crosssigning.UserSigningKeyEventContent
 import net.folivo.trixnity.core.model.events.m.secret.SecretKeyRequestEventContent
 import net.folivo.trixnity.crypto.SecretType
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
 
-class KeyStoreTest : TrixnityBaseTest2() {
+class KeyStoreTest : TrixnityBaseTest() {
 
     private val outdatedKeysRepository = InMemoryOutdatedKeysRepository() as OutdatedKeysRepository
     private val deviceKeysRepository = InMemoryDeviceKeysRepository() as DeviceKeysRepository

@@ -15,11 +15,11 @@ import net.folivo.trixnity.core.model.events.m.ReceiptEventContent
 import net.folivo.trixnity.core.model.events.m.ReceiptEventContent.Receipt
 import net.folivo.trixnity.core.model.events.m.ReceiptType
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class ReceiptEventHandlerTest : TrixnityBaseTest2() {
+class ReceiptEventHandlerTest : TrixnityBaseTest() {
 
     private val room = RoomId("room", "localhost")
     private val alice = UserId("alice", "localhost")

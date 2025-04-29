@@ -6,11 +6,11 @@ import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.ClientEvent.EphemeralEvent
 import net.folivo.trixnity.core.model.events.m.TypingEventContent
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class TypingEventHandlerTest : TrixnityBaseTest2() {
+class TypingEventHandlerTest : TrixnityBaseTest() {
     private val room1 = RoomId("room1", "localhost")
     private val room2 = RoomId("room2", "localhost")
 

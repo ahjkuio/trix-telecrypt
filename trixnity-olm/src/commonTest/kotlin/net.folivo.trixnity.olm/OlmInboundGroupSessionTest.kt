@@ -7,8 +7,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNot
 import io.kotest.matchers.string.beBlank
 import io.kotest.matchers.string.shouldNotBeBlank
-import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
+import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
 class OlmInboundGroupSessionTest : TrixnityBaseTest() {

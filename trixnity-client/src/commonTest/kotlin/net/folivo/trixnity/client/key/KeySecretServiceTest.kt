@@ -14,12 +14,12 @@ import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.SecretType.*
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
 import net.folivo.trixnity.crypto.key.convert
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 
-class KeySecretServiceTest : TrixnityBaseTest2() {
+class KeySecretServiceTest : TrixnityBaseTest() {
 
     private val json = createMatrixEventJson()
     private val keyStore = getInMemoryKeyStore()

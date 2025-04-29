@@ -13,13 +13,12 @@ import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
 import net.folivo.trixnity.crypto.core.generatePbkdf2Sha512
 import net.folivo.trixnity.crypto.key.encodeRecoveryKey
 import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 
-class SelfVerificationMethodTest : TrixnityBaseTest2() {
+class SelfVerificationMethodTest : TrixnityBaseTest() {
 
     private val keySecretServiceMock = KeySecretServiceMock()
     private val keyTrustServiceMock = KeyTrustServiceMock()

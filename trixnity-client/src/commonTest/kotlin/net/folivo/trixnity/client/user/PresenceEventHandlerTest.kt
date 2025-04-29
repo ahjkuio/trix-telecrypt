@@ -6,11 +6,11 @@ import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.ClientEvent.EphemeralEvent
 import net.folivo.trixnity.core.model.events.m.Presence
 import net.folivo.trixnity.core.model.events.m.PresenceEventContent
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import kotlin.test.Test
 
-class PresenceEventHandlerTest : TrixnityBaseTest2() {
+class PresenceEventHandlerTest : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "localhost")
     private val bob = UserId("bob", "localhost")

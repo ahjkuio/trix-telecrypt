@@ -11,13 +11,13 @@ import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.keys.KeyValue.Ed25519KeyValue
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
 
-class OlmStoreTest : TrixnityBaseTest2() {
+class OlmStoreTest : TrixnityBaseTest() {
 
     private val olmAccountRepository = InMemoryOlmAccountRepository() as OlmAccountRepository
     private val inboundMegolmSessionRepository =

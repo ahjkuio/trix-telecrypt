@@ -15,12 +15,12 @@ import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.ClientEvent.RoomEvent.StateEvent
 import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership.JOIN
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.loggingutils.test.testClock
 import kotlin.test.Test
 
-class RoomUserStoreTest : TrixnityBaseTest2() {
+class RoomUserStoreTest : TrixnityBaseTest() {
 
     private val roomUserRepository = InMemoryRoomUserRepository() as RoomUserRepository
     private val cut = RoomUserStore(

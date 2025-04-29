@@ -11,12 +11,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import net.folivo.trixnity.core.MatrixServerException
 import net.folivo.trixnity.core.model.UserId
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
 import kotlin.test.fail
 
-class ServerDiscoveryTest : TrixnityBaseTest2() {
+class ServerDiscoveryTest : TrixnityBaseTest() {
 
     @Test
     fun `find server from UserId`() = runTest {

@@ -36,7 +36,7 @@ import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.crypto.olm.StoredOutboundMegolmSession
 import net.folivo.trixnity.crypto.sign.VerifyResult
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import net.folivo.trixnity.loggingutils.test.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -45,7 +45,7 @@ import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.milliseconds
 
 
-class OutdatedKeysHandlerTest : TrixnityBaseTest2() {
+class OutdatedKeysHandlerTest : TrixnityBaseTest() {
 
     private val room = RoomId("room", "server")
     private val alice = UserId("alice", "server")

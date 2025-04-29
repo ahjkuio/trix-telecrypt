@@ -3,10 +3,10 @@ package net.folivo.trixnity.client.room
 import io.kotest.matchers.shouldBe
 import net.folivo.trixnity.client.store.TimelineEvent
 import net.folivo.trixnity.client.store.TimelineEvent.Gap.*
-import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest2
+import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 
-class TimelineBuilderUtilsTest : TrixnityBaseTest2() {
+class TimelineBuilderUtilsTest : TrixnityBaseTest() {
 
     @Test
     fun shouldCreateTimeline() {
