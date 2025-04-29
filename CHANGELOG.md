@@ -11,15 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Fully switch to kotlin test
+- Mostly switch to kotlin test
+- When creating Timeline, roomId is used in the init block. This is less error-prone, when working with upgraded rooms.
 
 ### Deprecated
 
+- Deprecate creating Timeline with roomId.
+
 ### Removed
 
-- Remove Kotest Runner
+- Remove Kotest Runner from most projects
+- Removed `@ForceJson` annotation.
 
 ### Fixed
+
+- Fixed bug, where Media with Content Type Application/Json cannot be downloaded.
 
 ### Security
 
