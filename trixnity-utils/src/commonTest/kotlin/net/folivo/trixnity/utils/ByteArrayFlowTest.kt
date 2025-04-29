@@ -1,13 +1,11 @@
 package net.folivo.trixnity.utils
 
 import io.kotest.matchers.shouldBe
-import io.ktor.util.*
 import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
-import net.folivo.trixnity.loggingutils.test.Logged
 import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 

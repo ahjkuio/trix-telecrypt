@@ -2,8 +2,6 @@ package net.folivo.trixnity.clientserverapi.server
 
 import dev.mokkery.matcher.ArgMatchersScope
 import dev.mokkery.matcher.matching
-import io.github.oshai.kotlinlogging.Level
-import net.folivo.trixnity.loggingutils.test.Logged as TestLogged
 
 fun String.trimToFlatJson() = this.trimIndent().lines().joinToString("") { it.replace(": ", ":").trim() }
 

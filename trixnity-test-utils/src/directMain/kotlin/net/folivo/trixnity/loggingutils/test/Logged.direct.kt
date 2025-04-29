@@ -2,7 +2,7 @@ package net.folivo.trixnity.loggingutils.test
 
 import io.github.oshai.kotlinlogging.*
 
-expect val runningUnderKarma: Boolean
+internal expect val runningUnderKarma: Boolean
 
 private val defaultAppender = KotlinLoggingConfiguration.appender
 

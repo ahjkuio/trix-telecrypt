@@ -2,7 +2,7 @@ package net.folivo.trixnity.loggingutils.test
 
 import io.github.oshai.kotlinlogging.Level
 
-fun isInstrumentationClassPresent(): Boolean {
+private fun isInstrumentationClassPresent(): Boolean {
     try {
         Class.forName("androidx.test.runner.AndroidJUnitRunner")
         return true
@@ -11,11 +11,9 @@ fun isInstrumentationClassPresent(): Boolean {
     }
 }
 
-
 internal actual fun setupTestLogging(
     defaultLogLevel: Level,
     packageLogLevels: Map<String, Level>,
-    fallback: Level
 ) {
     if (isInstrumentationClassPresent()) {
         System.setProperty("kotlin-logging-to-android-native", "true")

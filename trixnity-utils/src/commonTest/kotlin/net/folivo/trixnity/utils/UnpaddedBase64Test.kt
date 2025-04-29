@@ -1,7 +1,6 @@
 package net.folivo.trixnity.utils
 
 import io.kotest.matchers.shouldBe
-import net.folivo.trixnity.loggingutils.test.Logged
 import net.folivo.trixnity.loggingutils.test.TrixnityBaseTest
 import kotlin.test.Test
 

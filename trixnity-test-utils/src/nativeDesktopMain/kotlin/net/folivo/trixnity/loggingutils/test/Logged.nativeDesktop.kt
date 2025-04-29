@@ -1,4 +1,4 @@
 package net.folivo.trixnity.loggingutils.test
 
-actual val runningUnderKarma: Boolean
+internal actual val runningUnderKarma: Boolean
     get() = false
