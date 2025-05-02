@@ -205,6 +205,10 @@ class KeyServiceImpl(
                                 GlobalAccountDataEvent(encryptedUserSigningKey),
                                 userSigningPrivateKey
                             ),
+                            SecretType.M_CROSS_SIGNING_MASTER to StoredSecret(
+                                GlobalAccountDataEvent(encryptedMasterSigningKey),
+                                masterSigningPrivateKey
+                            ),
                         )
                     }
                     api.user.setAccountData(encryptedMasterSigningKey, userInfo.userId)
