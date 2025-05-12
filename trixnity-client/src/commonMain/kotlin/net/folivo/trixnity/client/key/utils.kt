@@ -9,6 +9,7 @@ import net.folivo.trixnity.client.store.StoredCrossSigningKeys
 import net.folivo.trixnity.client.store.get
 import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.m.MegolmBackupV1EventContent
+import net.folivo.trixnity.core.model.events.m.crosssigning.MasterKeyEventContent
 import net.folivo.trixnity.core.model.events.m.crosssigning.SelfSigningKeyEventContent
 import net.folivo.trixnity.core.model.events.m.crosssigning.UserSigningKeyEventContent
 import net.folivo.trixnity.core.model.keys.*
@@ -67,6 +68,7 @@ internal inline fun <reified T : Key> SignedDeviceKeys.get(): T? {
 }
 
 internal fun SecretType.getEncryptedSecret(globalAccountDataStore: GlobalAccountDataStore) = when (this) {
+    SecretType.M_CROSS_SIGNING_MASTER -> globalAccountDataStore.get<MasterKeyEventContent>()
     SecretType.M_CROSS_SIGNING_USER_SIGNING -> globalAccountDataStore.get<UserSigningKeyEventContent>()
     SecretType.M_CROSS_SIGNING_SELF_SIGNING -> globalAccountDataStore.get<SelfSigningKeyEventContent>()
     SecretType.M_MEGOLM_BACKUP_V1 -> globalAccountDataStore.get<MegolmBackupV1EventContent>()

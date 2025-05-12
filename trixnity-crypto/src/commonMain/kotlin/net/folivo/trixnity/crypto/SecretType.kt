@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class SecretType(val id: String) {
+    @SerialName("m.cross_signing.master")
+    M_CROSS_SIGNING_MASTER(id = "m.cross_signing.master"),
+
     @SerialName("m.cross_signing.self_signing")
     M_CROSS_SIGNING_SELF_SIGNING(id = "m.cross_signing.self_signing"),
 
@@ -20,6 +23,7 @@ enum class SecretType(val id: String) {
                 M_CROSS_SIGNING_SELF_SIGNING.id -> M_CROSS_SIGNING_SELF_SIGNING
                 M_CROSS_SIGNING_USER_SIGNING.id -> M_CROSS_SIGNING_USER_SIGNING
                 M_MEGOLM_BACKUP_V1.id -> M_MEGOLM_BACKUP_V1
+                M_CROSS_SIGNING_MASTER.id -> M_CROSS_SIGNING_MASTER
                 else -> null
             }
         }

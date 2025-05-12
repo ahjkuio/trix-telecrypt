@@ -133,7 +133,7 @@ class OutgoingSecretKeyRequestEventHandler(
 
             val secretType = request.content.name?.let { SecretType.ofId(it) }
             val publicKeyMatches = when (secretType) {
-                SecretType.M_CROSS_SIGNING_USER_SIGNING, SecretType.M_CROSS_SIGNING_SELF_SIGNING -> {
+                SecretType.M_CROSS_SIGNING_USER_SIGNING, SecretType.M_CROSS_SIGNING_SELF_SIGNING, SecretType.M_CROSS_SIGNING_MASTER -> {
                     val generatedPublicKey = try {
                         freeAfter(OlmPkSigning.create(content.secret)) { it.publicKey }
                     } catch (error: Exception) {
@@ -141,7 +141,17 @@ class OutgoingSecretKeyRequestEventHandler(
                         return
                     }
                     val crossSigningKeyType =
-                        if (secretType == SecretType.M_CROSS_SIGNING_SELF_SIGNING) CrossSigningKeysUsage.SelfSigningKey else CrossSigningKeysUsage.UserSigningKey
+                        when (secretType) {
+                            SecretType.M_CROSS_SIGNING_SELF_SIGNING -> {
+                                CrossSigningKeysUsage.SelfSigningKey
+                            }
+                            SecretType.M_CROSS_SIGNING_USER_SIGNING -> {
+                                CrossSigningKeysUsage.UserSigningKey
+                            }
+                            else -> {
+                                CrossSigningKeysUsage.MasterKey
+                            }
+                        }
                     val originalPublicKey = keyStore.getCrossSigningKey(ownUserId, crossSigningKeyType)
                         ?.value?.signed?.get<Key.Ed25519Key>()?.value
                     originalPublicKey != null && originalPublicKey.value == generatedPublicKey
