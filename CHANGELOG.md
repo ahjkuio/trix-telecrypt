@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Support Matrix 1.13
 - Persist user presence in database
+- Integration test for user verification
 
 ### Changed
 
