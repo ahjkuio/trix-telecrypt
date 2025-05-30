@@ -8,6 +8,7 @@ import js.typedarrays.Uint8Array
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.FlowCollector
 import net.folivo.trixnity.client.media.MediaStore
+import net.folivo.trixnity.client.media.PlatformMedia
 import net.folivo.trixnity.utils.ByteArrayFlow
 import net.folivo.trixnity.utils.byteArrayFlowFromReadableStream
 import net.folivo.trixnity.utils.nextString
@@ -75,12 +76,15 @@ class IndexedDBMediaStore(val databaseName: String = "trixnity_media") : MediaSt
         }
     }
 
-    override suspend fun getMedia(url: String): IndexeddbPlatformMedia? =
+    override suspend fun getMedia(
+        url: String,
+        toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?
+    ): PlatformMedia? =
         database.transaction(MEDIA_OBJECT_STORE_NAME) {
             val store = objectStore(MEDIA_OBJECT_STORE_NAME)
             store.get(Key(url))
         }.unsafeCast<Blob?>()
-            ?.let { BlobBasedIndexeddbPlatformMediaImpl(it) }
+            ?.let { BlobBasedIndexeddbPlatformMediaImpl(it, toByteArray) }
 
     override suspend fun deleteMedia(url: String): Unit =
         database.writeTransaction(MEDIA_OBJECT_STORE_NAME) {
@@ -105,11 +109,12 @@ class IndexedDBMediaStore(val databaseName: String = "trixnity_media") : MediaSt
 
     private inner class BlobBasedIndexeddbPlatformMediaImpl(
         private val file: Blob,
+        private val toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?,
     ) : IndexeddbPlatformMedia {
         private val delegate = byteArrayFlowFromReadableStream { file.stream() }
 
         override fun transformByteArrayFlow(transformer: (ByteArrayFlow) -> ByteArrayFlow): IndexeddbPlatformMedia =
-            IndexeddbPlatformMediaImpl(delegate.let(transformer))
+            IndexeddbPlatformMediaImpl(delegate.let(transformer), toByteArray)
 
         override suspend fun getTemporaryFile(): Result<IndexeddbPlatformMedia.TemporaryFile> = runCatching {
             val key = Random.nextString(12)
@@ -122,13 +127,17 @@ class IndexedDBMediaStore(val databaseName: String = "trixnity_media") : MediaSt
         }
 
         override suspend fun collect(collector: FlowCollector<ByteArray>) = delegate.collect(collector)
+
+        override suspend fun toByteArray(coroutineScope: CoroutineScope): ByteArray? =
+            toByteArray(delegate, coroutineScope)
     }
 
     private inner class IndexeddbPlatformMediaImpl(
         private val delegate: ByteArrayFlow,
+        private val toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?,
     ) : IndexeddbPlatformMedia, ByteArrayFlow by delegate {
         override fun transformByteArrayFlow(transformer: (ByteArrayFlow) -> ByteArrayFlow): IndexeddbPlatformMedia =
-            IndexeddbPlatformMediaImpl(delegate.let(transformer))
+            IndexeddbPlatformMediaImpl(delegate.let(transformer), toByteArray)
 
         override suspend fun getTemporaryFile(): Result<IndexeddbPlatformMedia.TemporaryFile> = runCatching {
             coroutineScope {
@@ -146,6 +155,9 @@ class IndexedDBMediaStore(val databaseName: String = "trixnity_media") : MediaSt
                 IndexeddbPlatformMediaTemporaryFileImpl(blob, key)
             }
         }
+
+        override suspend fun toByteArray(coroutineScope: CoroutineScope): ByteArray? =
+            toByteArray(delegate, coroutineScope)
     }
 
     private inner class IndexeddbPlatformMediaTemporaryFileImpl(

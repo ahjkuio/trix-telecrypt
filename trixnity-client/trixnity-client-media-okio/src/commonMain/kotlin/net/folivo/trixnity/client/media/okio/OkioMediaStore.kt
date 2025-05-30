@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import net.folivo.trixnity.client.media.MediaStore
+import net.folivo.trixnity.client.media.PlatformMedia
 import net.folivo.trixnity.utils.*
 import okio.ByteString.Companion.toByteString
 import okio.FileSystem
@@ -72,10 +73,13 @@ class OkioMediaStore(
         }
     }
 
-    override suspend fun getMedia(url: String): OkioPlatformMedia? = basePathLock.withLock(url) {
+    override suspend fun getMedia(
+        url: String,
+        toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?
+    ): PlatformMedia? = basePathLock.withLock(url) {
         withContext(coroutineContext) {
             val file = basePath.resolveUrl(url)
-            if (fileSystem.exists(file)) FileBasedOkioPlatformMediaImpl(url, file)
+            if (fileSystem.exists(file)) FileBasedOkioPlatformMediaImpl(url, file, toByteArray)
             else null
         }
     }
@@ -108,11 +112,12 @@ class OkioMediaStore(
     private inner class FileBasedOkioPlatformMediaImpl(
         private val url: String,
         private val file: Path,
+        private val toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?,
     ) : OkioPlatformMedia {
         private val delegate = byteArrayFlowFromSource(coroutineContext) { fileSystem.source(file) }
 
         override fun transformByteArrayFlow(transformer: (ByteArrayFlow) -> ByteArrayFlow): OkioPlatformMedia =
-            OkioPlatformMediaImpl(url, file, delegate.let(transformer))
+            OkioPlatformMediaImpl(url, file, delegate.let(transformer), toByteArray)
 
         override suspend fun getTemporaryFile(): Result<OkioPlatformMedia.TemporaryFile> =
             runCatching {
@@ -131,15 +136,19 @@ class OkioMediaStore(
             }
 
         override suspend fun collect(collector: FlowCollector<ByteArray>) = delegate.collect(collector)
+
+        override suspend fun toByteArray(coroutineScope: CoroutineScope): ByteArray? =
+            toByteArray(delegate, coroutineScope)
     }
 
     private inner class OkioPlatformMediaImpl(
         private val url: String,
         private val file: Path,
         private val delegate: ByteArrayFlow,
+        private val toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?,
     ) : OkioPlatformMedia, ByteArrayFlow by delegate {
         override fun transformByteArrayFlow(transformer: (ByteArrayFlow) -> ByteArrayFlow): OkioPlatformMedia =
-            OkioPlatformMediaImpl(url, file, delegate.let(transformer))
+            OkioPlatformMediaImpl(url, file, delegate.let(transformer), toByteArray)
 
         override suspend fun getTemporaryFile(): Result<OkioPlatformMedia.TemporaryFile> =
             runCatching {
@@ -156,6 +165,9 @@ class OkioMediaStore(
                     }
                 }
             }
+
+        override suspend fun toByteArray(coroutineScope: CoroutineScope): ByteArray? =
+            toByteArray(delegate, coroutineScope)
     }
 
     private inner class OkioPlatformMediaTemporaryFileImpl(

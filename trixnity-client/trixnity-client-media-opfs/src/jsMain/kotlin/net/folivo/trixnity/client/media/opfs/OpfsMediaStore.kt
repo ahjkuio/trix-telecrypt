@@ -6,6 +6,7 @@ import js.typedarrays.Uint8Array
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.FlowCollector
 import net.folivo.trixnity.client.media.MediaStore
+import net.folivo.trixnity.client.media.PlatformMedia
 import net.folivo.trixnity.utils.*
 import okio.ByteString.Companion.toByteString
 import web.events.EventType
@@ -72,13 +73,16 @@ class OpfsMediaStore(private val basePath: FileSystemDirectoryHandle) : MediaSto
         }
     }
 
-    override suspend fun getMedia(url: String): OpfsPlatformMedia? = basePathLock.withLock(url) {
+    override suspend fun getMedia(
+        url: String,
+        toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?
+    ): PlatformMedia? = basePathLock.withLock(url) {
         val fileHandle = try {
             basePath.resolveUrl(url).getFile()
         } catch (_: Throwable) {
             return@withLock null
         }
-        FileBasedOpfsPlatformMediaImpl(url, fileHandle)
+        FileBasedOpfsPlatformMediaImpl(url, fileHandle, toByteArray)
     }
 
     override suspend fun deleteMedia(url: String) = basePathLock.withLock(url) {
@@ -114,11 +118,12 @@ class OpfsMediaStore(private val basePath: FileSystemDirectoryHandle) : MediaSto
     private inner class FileBasedOpfsPlatformMediaImpl(
         private val url: String,
         private val file: File,
+        private val toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?,
     ) : OpfsPlatformMedia {
         private val delegate = byteArrayFlowFromReadableStream { file.stream() }
 
         override fun transformByteArrayFlow(transformer: (ByteArrayFlow) -> ByteArrayFlow): OpfsPlatformMedia =
-            OpfsPlatformMediaImpl(url, delegate.let(transformer))
+            OpfsPlatformMediaImpl(url, delegate.let(transformer), toByteArray)
 
         override suspend fun getTemporaryFile(): Result<OpfsPlatformMedia.TemporaryFile> =
             runCatching {
@@ -140,14 +145,18 @@ class OpfsMediaStore(private val basePath: FileSystemDirectoryHandle) : MediaSto
             }
 
         override suspend fun collect(collector: FlowCollector<ByteArray>) = delegate.collect(collector)
+
+        override suspend fun toByteArray(coroutineScope: CoroutineScope): ByteArray? =
+            toByteArray(delegate, coroutineScope)
     }
 
     private inner class OpfsPlatformMediaImpl(
         private val url: String,
         private val delegate: ByteArrayFlow,
+        private val toByteArray: suspend (ByteArrayFlow, CoroutineScope) -> ByteArray?,
     ) : OpfsPlatformMedia, ByteArrayFlow by delegate {
         override fun transformByteArrayFlow(transformer: (ByteArrayFlow) -> ByteArrayFlow): OpfsPlatformMedia =
-            OpfsPlatformMediaImpl(url, delegate.let(transformer))
+            OpfsPlatformMediaImpl(url, delegate.let(transformer), toByteArray)
 
         override suspend fun getTemporaryFile(): Result<OpfsPlatformMedia.TemporaryFile> =
             runCatching {
@@ -167,6 +176,9 @@ class OpfsMediaStore(private val basePath: FileSystemDirectoryHandle) : MediaSto
                     OpfsPlatformMediaTemporaryFileImpl(fileHandle.getFile(), fileName)
                 }
             }
+
+        override suspend fun toByteArray(coroutineScope: CoroutineScope): ByteArray? =
+            toByteArray(delegate, coroutineScope)
     }
 
     private inner class OpfsPlatformMediaTemporaryFileImpl(
