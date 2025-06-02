@@ -1,5 +1,6 @@
 package net.folivo.trixnity.client.media
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,8 @@ import net.folivo.trixnity.utils.KeyedMutex
 import net.folivo.trixnity.utils.toByteArray
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
+
+private val log = KotlinLogging.logger("net.folivo.trixnity.client.CachedMediaStore")
 
 abstract class CachedMediaStore(
     coroutineScope: CoroutineScope,
@@ -54,15 +57,17 @@ abstract class CachedMediaStore(
                 val cacheValue = mediaCache.getOrPut(uri) { MutableStateFlow(CacheValue.Init()) }
                 coroutineScope?.launch { cacheValue.collect() }
                 cacheValue.value.valueOrNull()
-                mediaCacheMutex.withLock(uri) {
-                    val checkCacheValueAgain = cacheValue.value.valueOrNull()
-                    if (checkCacheValueAgain != null) checkCacheValueAgain
-                    else {
-                        val byteArray = if (maxSize != null) media.toByteArray(maxSize) else media.toByteArray()
-                        cacheValue.value = CacheValue.Value(byteArray)
-                        byteArray
+                    .also { if (it != null) log.trace { "cache hit for $uri" } }
+                    ?: mediaCacheMutex.withLock(uri) {
+                        cacheValue.value.valueOrNull()
+                            .also { if (it != null) log.trace { "deep cache hit for $uri" } }
+                            ?: run {
+                                log.trace { "load from store for $uri" }
+                                val byteArray = if (maxSize != null) media.toByteArray(maxSize) else media.toByteArray()
+                                cacheValue.value = CacheValue.Value(byteArray)
+                                byteArray
+                            }
                     }
-                }
             }
         } else {
             null

@@ -7,20 +7,19 @@ import kotlinx.datetime.Clock
 import net.folivo.trixnity.client.MatrixClientConfiguration
 import net.folivo.trixnity.utils.ByteArrayFlow
 import net.folivo.trixnity.utils.toByteArray
-import net.folivo.trixnity.utils.toByteArrayFlow
 import org.koin.dsl.module
 
 @Deprecated("switch to createInMemoryMediaStoreModule", ReplaceWith("createInMemoryMediaStoreModule()"))
 class InMemoryMediaStore(
     private val toByteArray: (suspend (uri: String, media: ByteArrayFlow, coroutineScope: CoroutineScope?, expectedSize: Long?, maxSize: Long?) -> ByteArray?)? = null,
 ) : MediaStore {
-    val media = MutableStateFlow<Map<String, ByteArray>>(mapOf())
+    val media = MutableStateFlow<Map<String, ByteArrayFlow>>(mapOf())
     override suspend fun addMedia(url: String, content: ByteArrayFlow) {
-        media.update { it + (url to content.toByteArray()) }
+        media.update { it + (url to content) }
     }
 
     override suspend fun getMedia(url: String): InMemoryPlatformMedia? =
-        media.value[url]?.toByteArrayFlow()?.let { InMemoryPlatformMediaImpl(url, it) }
+        media.value[url]?.let { InMemoryPlatformMediaImpl(url, it) }
 
     override suspend fun deleteMedia(url: String) {
         media.update { it - url }
