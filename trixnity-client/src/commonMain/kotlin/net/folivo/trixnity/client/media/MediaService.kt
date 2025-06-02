@@ -2,7 +2,6 @@ package net.folivo.trixnity.client.media
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.*
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
@@ -27,47 +26,20 @@ import net.folivo.trixnity.utils.*
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.media.MediaService")
 
 interface MediaService {
-    @Deprecated("use variant with expectedSize")
     suspend fun getMedia(
         uri: String,
         progress: MutableStateFlow<FileTransferProgress?>? = null,
         saveToCache: Boolean = true,
     ): Result<PlatformMedia>
 
-    suspend fun getMedia(
-        uri: String,
-        expectedSize: Long,
-        progress: MutableStateFlow<FileTransferProgress?>? = null,
-        saveToCache: Boolean = true,
-    ): Result<PlatformMedia>
-
-    @Deprecated("use variant with expectedSize")
     suspend fun getEncryptedMedia(
         encryptedFile: EncryptedFile,
         progress: MutableStateFlow<FileTransferProgress?>? = null,
         saveToCache: Boolean = true,
     ): Result<PlatformMedia>
 
-    suspend fun getEncryptedMedia(
-        encryptedFile: EncryptedFile,
-        expectedSize: Long,
-        progress: MutableStateFlow<FileTransferProgress?>? = null,
-        saveToCache: Boolean = true,
-    ): Result<PlatformMedia>
-
-    @Deprecated("use variant with expectedSize")
     suspend fun getThumbnail(
         uri: String,
-        width: Long,
-        height: Long,
-        method: ThumbnailResizingMethod = CROP,
-        progress: MutableStateFlow<FileTransferProgress?>? = null,
-        saveToCache: Boolean = true,
-    ): Result<PlatformMedia>
-
-    suspend fun getThumbnail(
-        uri: String,
-        expectedSize: Long,
         width: Long,
         height: Long,
         method: ThumbnailResizingMethod = CROP,
@@ -121,14 +93,13 @@ class MediaServiceImpl(
 
     private suspend fun getMedia(
         uri: String,
-        expectedSize: Long,
         saveToCache: Boolean,
         sha256Hash: String?,
         progress: MutableStateFlow<FileTransferProgress?>?,
     ): Result<PlatformMedia> = kotlin.runCatching {
         when {
             uri.startsWith(UPLOAD_MEDIA_MXC_URI_PREFIX) -> {
-                val existingMedia = mediaStore.getMedia(uri, expectedSize)
+                val existingMedia = mediaStore.getMedia(uri)
                 if (existingMedia == null) {
                     log.debug { "download media: $uri" }
                     if (sha256Hash == null) {
@@ -150,10 +121,7 @@ class MediaServiceImpl(
                         }.getOrThrow()
                     }
                     requireNotNull(
-                        mediaStore.getMedia(
-                            uri,
-                            expectedSize
-                        )
+                        mediaStore.getMedia(uri)
                     ) { "media should not be null, because it has just been saved" }
                         .transformByteArrayFlow { it.onCompletion { if (!saveToCache) mediaStore.deleteMedia(uri) } }
                 } else {
@@ -162,46 +130,29 @@ class MediaServiceImpl(
                 }
             }
 
-            uri.startsWith(UPLOAD_MEDIA_CACHE_URI_PREFIX) -> mediaStore.getMedia(uri, expectedSize)
+            uri.startsWith(UPLOAD_MEDIA_CACHE_URI_PREFIX) -> mediaStore.getMedia(uri)
                 ?: mediaCacheMappingStore.getMediaCacheMapping(uri)?.mxcUri
-                    ?.let { getMedia(it, expectedSize, saveToCache, sha256Hash, progress).getOrThrow() }
+                    ?.let { getMedia(it, saveToCache, sha256Hash, progress).getOrThrow() }
                 ?: throw IllegalArgumentException("cache uri $uri does not exists")
 
             else -> throw IllegalArgumentException("uri $uri is no valid cache or mxc uri")
         }
     }
 
-    @Deprecated("use variant with expectedSize")
     override suspend fun getMedia(
         uri: String,
         progress: MutableStateFlow<FileTransferProgress?>?,
         saveToCache: Boolean
-    ): Result<PlatformMedia> = getMedia(uri, Long.MAX_VALUE, saveToCache, null, progress)
-
-    override suspend fun getMedia(
-        uri: String,
-        expectedSize: Long,
-        progress: MutableStateFlow<FileTransferProgress?>?,
-        saveToCache: Boolean
-    ): Result<PlatformMedia> =
-        getMedia(uri, expectedSize, saveToCache, null, progress)
-
-    @Deprecated("use variant with expectedSize")
-    override suspend fun getEncryptedMedia(
-        encryptedFile: EncryptedFile,
-        progress: MutableStateFlow<FileTransferProgress?>?,
-        saveToCache: Boolean
-    ): Result<PlatformMedia> = getEncryptedMedia(encryptedFile, Long.MAX_VALUE, progress, saveToCache)
+    ): Result<PlatformMedia> = getMedia(uri, saveToCache, null, progress)
 
     override suspend fun getEncryptedMedia(
         encryptedFile: EncryptedFile,
-        expectedSize: Long,
         progress: MutableStateFlow<FileTransferProgress?>?,
         saveToCache: Boolean
     ): Result<PlatformMedia> = kotlin.runCatching {
         val originalHash = encryptedFile.hashes["sha256"]
             ?: throw MediaValidationException(null, null)
-        getMedia(encryptedFile.url, expectedSize, saveToCache, originalHash, progress).getOrThrow()
+        getMedia(encryptedFile.url, saveToCache, originalHash, progress).getOrThrow()
             .transformByteArrayFlow {
                 it.decryptAes256Ctr(
                     initialisationVector = encryptedFile.initialisationVector.decodeUnpaddedBase64Bytes(),
@@ -212,7 +163,6 @@ class MediaServiceImpl(
             }
     }
 
-    @Deprecated("use variant with expectedSize")
     override suspend fun getThumbnail(
         uri: String,
         width: Long,
@@ -220,7 +170,19 @@ class MediaServiceImpl(
         method: ThumbnailResizingMethod,
         progress: MutableStateFlow<FileTransferProgress?>?,
         saveToCache: Boolean
-    ): Result<PlatformMedia> = getThumbnail(uri, Long.MAX_VALUE, width, height, method, progress, saveToCache)
+    ): Result<PlatformMedia> = kotlin.runCatching {
+        val thumbnailUrl = "$uri/${width}x$height/${api.json.encodeToJsonElement(method).jsonPrimitive.content}"
+        val existingMedia = mediaStore.getMedia(thumbnailUrl)
+        if (existingMedia == null) {
+            api.media.downloadThumbnailDependingOnServerVersion(uri, width, height, method, progress = progress) {
+                it.saveMedia(thumbnailUrl) { this }
+            }.getOrThrow()
+            requireNotNull(
+                mediaStore.getMedia(thumbnailUrl)
+            ) { "media should not be null, because it has just been saved" }
+                .transformByteArrayFlow { it.onCompletion { if (!saveToCache) mediaStore.deleteMedia(thumbnailUrl) } }
+        } else existingMedia
+    }
 
     private suspend fun MediaApiClient.downloadThumbnailDependingOnServerVersion(
         mxcUri: String,
@@ -242,31 +204,6 @@ class MediaServiceImpl(
                 downloadHandler = downloadHandler
             )
         }
-
-    override suspend fun getThumbnail(
-        uri: String,
-        expectedSize: Long,
-        width: Long,
-        height: Long,
-        method: ThumbnailResizingMethod,
-        progress: MutableStateFlow<FileTransferProgress?>?,
-        saveToCache: Boolean
-    ): Result<PlatformMedia> = kotlin.runCatching {
-        val thumbnailUrl = "$uri/${width}x$height/${api.json.encodeToJsonElement(method).jsonPrimitive.content}"
-        val existingMedia = mediaStore.getMedia(thumbnailUrl, expectedSize)
-        if (existingMedia == null) {
-            api.media.downloadThumbnailDependingOnServerVersion(uri, width, height, method, progress = progress) {
-                it.saveMedia(thumbnailUrl) { this }
-            }.getOrThrow()
-            requireNotNull(
-                mediaStore.getMedia(
-                    thumbnailUrl,
-                    expectedSize
-                )
-            ) { "media should not be null, because it has just been saved" }
-                .transformByteArrayFlow { it.onCompletion { if (!saveToCache) mediaStore.deleteMedia(thumbnailUrl) } }
-        } else existingMedia
-    }
 
     override suspend fun prepareUploadMedia(content: ByteArrayFlow, contentType: ContentType?): String {
         return "$UPLOAD_MEDIA_CACHE_URI_PREFIX${SecureRandom.nextString(22)}".also { cacheUri ->
@@ -314,7 +251,7 @@ class MediaServiceImpl(
 
         return if (cachedMxcUri == null) {
             val content =
-                mediaStore.getMedia(cacheUri, Long.MAX_VALUE)
+                mediaStore.getMedia(cacheUri)
                     ?: throw IllegalArgumentException("content for cacheUri $cacheUri not found")
             api.media.upload(
                 Media(
@@ -344,18 +281,5 @@ class MediaServiceImpl(
                 }
             }
         } else Result.success(cachedMxcUri)
-    }
-
-    private suspend fun MediaStore.getMedia(uri: String, expectedSize: Long) =
-        mediaStore.getMedia(uri) { media, coroutineScope ->
-            toByteArray(media, coroutineScope, expectedSize)
-        }
-
-    private suspend fun toByteArray(
-        media: ByteArrayFlow,
-        coroutineScope: CoroutineScope,
-        expectedSize: Long
-    ): ByteArray? {
-        // FIXME
     }
 }

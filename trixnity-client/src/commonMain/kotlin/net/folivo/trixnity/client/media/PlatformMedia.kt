@@ -1,7 +1,6 @@
 package net.folivo.trixnity.client.media
 
 import kotlinx.coroutines.CoroutineScope
-import net.folivo.trixnity.client.MatrixClientConfiguration
 import net.folivo.trixnity.utils.ByteArrayFlow
 
 /**
@@ -16,9 +15,18 @@ interface PlatformMedia : ByteArrayFlow {
     fun transformByteArrayFlow(transformer: (ByteArrayFlow) -> ByteArrayFlow): PlatformMedia
 
     /**
-     * Returns null when media is larger than [MatrixClientConfiguration.maxMediaSizeInMemory].
+     * Creates a [ByteArray] and stores it into a cache for re-use.
      *
      * @param coroutineScope The [CoroutineScope] is used to remove the [ByteArray] from cache when not used anymore.
+     *      Otherwise, it is automatically removed after the media value defined in [MatrixClientConfiguration.cacheExpireDurations].
+     * @param expectedSize The size of the media propagated by e.g., events or null if not known.
+     * @param maxSize The max size allowed loading into memory.
+     *
+     * @return The loaded media as a [ByteArray] or null when [maxSize] was exceeded.
      */
-    suspend fun toByteArray(coroutineScope: CoroutineScope): ByteArray?
+    suspend fun toByteArray(
+        coroutineScope: CoroutineScope? = null,
+        expectedSize: Long? = null,
+        maxSize: Long? = null
+    ): ByteArray?
 }
