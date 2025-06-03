@@ -119,8 +119,8 @@ class CachedMediaStoreTest : LoggedTest {
     }
 
     private suspend fun advanceCacheExpiration() {
-        delay(1.seconds)
+        delay(3.seconds)
         clock.nowValue = clock.nowValue.plus(11.seconds)
-        delay(11.seconds)
+        delay(13.seconds)
     }
 }
