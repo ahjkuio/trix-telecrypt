@@ -865,11 +865,12 @@ class MatrixRegexTest : TrixnityBaseTest() {
         val karl = "<a href=\"https://matrix.to/#/@demobot8:demo.example.de\">Dr. Karl Tanaka (Demo Bot)</a>"
         val wolfgang =
             "<a href=\"https://matrix.to/#/@demobot2:demo.example.de\">Dr. Wolfgang Reidorf (Demo Bot)</a>"
+        val birgit = "<a href=\"https://matrix.to/#/@demobot12:demo.example.com\">Dr. Birgit Simonis (Demo Bot)</a>"
 
-        val message = "$karl und $wolfgang wie geht's euch?"
+        val message = "$karl, $birgit und $wolfgang wie geht's euch?"
 
         val result = findMentions(message)
-        result.size shouldBe 2
+        result.size shouldBe 3
 
         result.values.any {
             it.match == karl
@@ -885,6 +886,14 @@ class MatrixRegexTest : TrixnityBaseTest() {
         (result.entries.first { it.value.match == wolfgang }.value as Mention.User).userId shouldBe UserId(
             "demobot2",
             "demo.example.de"
+        )
+
+        result.values.any {
+            it.match == birgit
+        } shouldBe true
+        (result.entries.first { it.value.match == birgit }.value as Mention.User).userId shouldBe UserId(
+            "demobot12",
+            "demo.example.com"
         )
     }
 

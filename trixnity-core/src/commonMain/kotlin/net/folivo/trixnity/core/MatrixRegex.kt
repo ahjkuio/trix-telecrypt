@@ -74,8 +74,8 @@ object MatrixRegex {
     private val eventPermalinkRegex =
         """$matrixToRegex($exlMark$opaqueIdRegex$colon$servernameRegex)\/$dollar($opaqueIdRegex(?:$colon$servernameRegex)?)$viaArgumentRegex?"""
 
-    private fun getAnchor(regex: String, maxLength: Int): String =
-        "<a href=\"(?:(?!.{$maxLength,})$regex)\">(.*?)<\\/a>"
+    private fun getAnchor(regex: String): String =
+        "<a href=\"(?:$regex)\">(.*?)<\\/a>"
 
     val domain by lazy { servernameRegex.toRegex() }
     val userIdLocalpart by lazy { userLocalpartRegex.toRegex(255) }
@@ -98,15 +98,15 @@ object MatrixRegex {
     private val roomAliasPermalink by lazy { roomAliasPermalinkRegex.toRegex(255) }
     private val eventIdPermalink by lazy { eventPermalinkRegex.toRegex(255) }
 
-    internal val userIdPermalinkAnchor by lazy { getAnchor(userPermalinkRegex, 255).toRegex() }
-    internal val roomIdPermalinkAnchor by lazy { getAnchor(roomIdPermalinkRegex, 255).toRegex() }
-    internal val roomAliasPermalinkAnchor by lazy { getAnchor(roomAliasPermalinkRegex, 255).toRegex() }
-    internal val eventIdPermalinkAnchor by lazy { getAnchor(eventPermalinkRegex, 255).toRegex() }
+    internal val userIdPermalinkAnchor by lazy { getAnchor(userPermalinkRegex).toRegex() }
+    internal val roomIdPermalinkAnchor by lazy { getAnchor(roomIdPermalinkRegex).toRegex() }
+    internal val roomAliasPermalinkAnchor by lazy { getAnchor(roomAliasPermalinkRegex).toRegex() }
+    internal val eventIdPermalinkAnchor by lazy { getAnchor(eventPermalinkRegex).toRegex() }
 
-    private val userIdUriAnchor by lazy { getAnchor(userUriRegex, 255).toRegex() }
-    private val roomIdUriAnchor by lazy { getAnchor(roomIdUriRegex, 255).toRegex() }
-    private val roomAliasUriAnchor by lazy { getAnchor(roomAliasUriRegex, 255).toRegex() }
-    private val eventIdUriAnchor by lazy { getAnchor(eventUriRegex, 255).toRegex() }
+    private val userIdUriAnchor by lazy { getAnchor(userUriRegex).toRegex() }
+    private val roomIdUriAnchor by lazy { getAnchor(roomIdUriRegex).toRegex() }
+    private val roomAliasUriAnchor by lazy { getAnchor(roomAliasUriRegex).toRegex() }
+    private val eventIdUriAnchor by lazy { getAnchor(eventUriRegex).toRegex() }
 
     fun findMentions(message: String): Map<IntRange, Mention> {
         val mentions = findUserIdMentions(message)
