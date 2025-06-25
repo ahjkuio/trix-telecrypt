@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed MatrixRegex.findMentions with longer texts
+
 ### Security
 
 ## 4.16.5
