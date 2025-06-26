@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Only sync supported events (registered in EventContentSerializerMappings)
+
 ### Deprecated
 
 ### Removed
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed MatrixRegex.findMentions with longer texts
+- Prevent that the store and cache get out of sync on a CancellationException
 
 ### Security
 
