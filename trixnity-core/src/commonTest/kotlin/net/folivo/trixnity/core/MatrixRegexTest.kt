@@ -867,7 +867,9 @@ class MatrixRegexTest : TrixnityBaseTest() {
             "<a href=\"https://matrix.to/#/@demobot2:demo.example.de\">Dr. Wolfgang Reidorf (Demo Bot)</a>"
         val birgit = "<a href=\"https://matrix.to/#/@demobot12:demo.example.com\">Dr. Birgit Simonis (Demo Bot)</a>"
 
-        val message = "$karl, $birgit und $wolfgang wie geht's euch?"
+        val mallory = "<a href=\"https://matrix.to/#/@${"mallory".repeat(50)}:demo.example.com\">Dr. Mallory Böse (Demo Bot)</a>"
+
+        val message = "$karl, $birgit, $mallory und $wolfgang wie geht's euch?"
 
         val result = findMentions(message)
         result.size shouldBe 3
