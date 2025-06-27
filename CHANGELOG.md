@@ -11,11 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Downgrade Kotlin and Ktor
+
 ### Deprecated
 
 ### Removed
 
 ### Fixed
+
+- Only add rollback action on cache value update
 
 ### Security
 
