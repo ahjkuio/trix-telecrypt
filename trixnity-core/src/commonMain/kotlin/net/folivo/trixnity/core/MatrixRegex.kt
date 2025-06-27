@@ -49,19 +49,24 @@ object MatrixRegex {
     private val eventIdRegex = """\$($opaqueIdRegex(?::$servernameRegex)?)"""
 
     // https://spec.matrix.org/v1.11/appendices/#matrix-uri-scheme
+    private const val matrixProtocolPrefixRegex = """matrix:"""
+    private const val userUriPrefixRegex = """${matrixProtocolPrefixRegex}u\/"""
+    private const val roomIdUriPrefixRegex = """${matrixProtocolPrefixRegex}roomid\/"""
+    private const val roomAliasUriPrefixRegex = """${matrixProtocolPrefixRegex}r\/"""
+
     private val queryParameterRegex =
         """($qesMark$namespaceIdRegex$eq([^\s&]+)(?:$amp$namespaceIdRegex$eq([^\s&]+))*)"""
     private val userUriRegex =
-        """matrix:u\/($userLocalpartRegex):($servernameRegex)$queryParameterRegex?"""
+        """$userUriPrefixRegex($userLocalpartRegex):($servernameRegex)$queryParameterRegex?"""
     private val roomIdUriRegex =
-        """matrix:roomid\/($opaqueIdRegex):($servernameRegex)$queryParameterRegex?"""
+        """$roomIdUriPrefixRegex($opaqueIdRegex):($servernameRegex)$queryParameterRegex?"""
     private val roomAliasUriRegex =
-        """matrix:r\/($roomAliasLocalpartRegex):($servernameRegex)$queryParameterRegex?"""
+        """$roomAliasUriPrefixRegex($roomAliasLocalpartRegex):($servernameRegex)$queryParameterRegex?"""
     private val eventUriRegex =
-        """matrix:(roomid\/$opaqueIdRegex:$servernameRegex)\/e\/($opaqueIdRegex)$queryParameterRegex?"""
+        """$matrixProtocolPrefixRegex(roomid\/$opaqueIdRegex:$servernameRegex)\/e\/($opaqueIdRegex)$queryParameterRegex?"""
 
     // https://spec.matrix.org/v1.11/appendices/#matrixto-navigation
-    private val viaArgumentRegex = """(?:\?(via=$servernameRegex))"""
+    private val viaArgumentRegex = """(?:$qesMark(via=$servernameRegex))"""
     private val matrixToRegex = """https?:\/\/matrix\.to\/$hash\/"""
     private val userPermalinkRegex =
         """$matrixToRegex$at($userLocalpartRegex)$colon($servernameRegex)$viaArgumentRegex?"""
@@ -74,8 +79,12 @@ object MatrixRegex {
     private val eventPermalinkRegex =
         """$matrixToRegex($exlMark$opaqueIdRegex$colon$servernameRegex)\/$dollar($opaqueIdRegex(?:$colon$servernameRegex)?)$viaArgumentRegex?"""
 
-    private fun getAnchor(regex: String, maxLength: Int): String =
-        "<a href=\"(?:(?=.{0,$maxLength}\")$regex)\">(.*?)<\\/a>"
+    // matches at "word"-boundary
+    private fun getUriRegex(regex: String, maxLength: Int, prefix: String): String =
+        """(?:^|\s+)(?:(?=$prefix.{0,$maxLength}?(?:\?.*)?(?:\s+|$))$regex)(?:\s+|$)"""
+
+    private fun getAnchor(regex: String, maxLength: Int, prefix: String): String =
+        """<a href="(?:(?=$prefix.{0,$maxLength}?(?:\?.*)?")$regex)">(.*?)<\/a>"""
 
     val domain by lazy { servernameRegex.toRegex() }
     val userIdLocalpart by lazy { userLocalpartRegex.toRegex(255) }
@@ -88,25 +97,25 @@ object MatrixRegex {
     val roomAlias by lazy { roomAliasRegex.toRegex(255) }
     val eventId by lazy { eventIdRegex.toRegex(255) }
 
-    val userIdUri by lazy { userUriRegex.toRegex(255) }
-    val roomIdUri by lazy { roomIdUriRegex.toRegex(255) }
-    val roomAliasUri by lazy { roomAliasUriRegex.toRegex(255) }
-    val eventIdUri by lazy { eventUriRegex.toRegex(255) }
+    val userIdUri by lazy { getUriRegex(userUriRegex, 255, userUriPrefixRegex).toRegex() }
+    val roomIdUri by lazy { getUriRegex(roomIdUriRegex, 255, roomIdUriPrefixRegex).toRegex() }
+    val roomAliasUri by lazy { getUriRegex(roomAliasUriRegex, 255, roomAliasUriPrefixRegex).toRegex() }
+    val eventIdUri by lazy { getUriRegex(eventUriRegex, 255, roomIdUriPrefixRegex).toRegex() }
 
-    private val userIdPermalink by lazy { userPermalinkRegex.toRegex(255) }
-    private val roomIdPermalink by lazy { roomIdPermalinkRegex.toRegex(255) }
-    private val roomAliasPermalink by lazy { roomAliasPermalinkRegex.toRegex(255) }
-    private val eventIdPermalink by lazy { eventPermalinkRegex.toRegex(255) }
+    private val userIdPermalink by lazy { getUriRegex(userPermalinkRegex, 255, matrixToRegex).toRegex() }
+    private val roomIdPermalink by lazy { getUriRegex(roomIdPermalinkRegex, 255, matrixToRegex).toRegex() }
+    private val roomAliasPermalink by lazy { getUriRegex(roomAliasPermalinkRegex, 255, matrixToRegex).toRegex() }
+    private val eventIdPermalink by lazy { getUriRegex(eventPermalinkRegex, 255, matrixToRegex).toRegex() }
 
-    internal val userIdPermalinkAnchor by lazy { getAnchor(userPermalinkRegex, 255).toRegex() }
-    internal val roomIdPermalinkAnchor by lazy { getAnchor(roomIdPermalinkRegex, 255).toRegex() }
-    internal val roomAliasPermalinkAnchor by lazy { getAnchor(roomAliasPermalinkRegex, 255).toRegex() }
-    internal val eventIdPermalinkAnchor by lazy { getAnchor(eventPermalinkRegex, 255).toRegex() }
+    internal val userIdPermalinkAnchor by lazy { getAnchor(userPermalinkRegex, 255, matrixToRegex).toRegex() }
+    internal val roomIdPermalinkAnchor by lazy { getAnchor(roomIdPermalinkRegex, 255, matrixToRegex).toRegex() }
+    internal val roomAliasPermalinkAnchor by lazy { getAnchor(roomAliasPermalinkRegex, 255, matrixToRegex).toRegex() }
+    internal val eventIdPermalinkAnchor by lazy { getAnchor(eventPermalinkRegex, 255, matrixToRegex).toRegex() }
 
-    private val userIdUriAnchor by lazy { getAnchor(userUriRegex, 255).toRegex() }
-    private val roomIdUriAnchor by lazy { getAnchor(roomIdUriRegex, 255).toRegex() }
-    private val roomAliasUriAnchor by lazy { getAnchor(roomAliasUriRegex, 255).toRegex() }
-    private val eventIdUriAnchor by lazy { getAnchor(eventUriRegex, 255).toRegex() }
+    private val userIdUriAnchor by lazy { getAnchor(userUriRegex, 255, userUriPrefixRegex).toRegex() }
+    private val roomIdUriAnchor by lazy { getAnchor(roomIdUriRegex, 255, roomIdUriPrefixRegex).toRegex() }
+    private val roomAliasUriAnchor by lazy { getAnchor(roomAliasUriRegex, 255, roomAliasUriPrefixRegex).toRegex() }
+    private val eventIdUriAnchor by lazy { getAnchor(eventUriRegex, 255, roomIdUriPrefixRegex).toRegex() }
 
     fun findMentions(message: String): Map<IntRange, Mention> {
         val mentions = findUserIdMentions(message)
@@ -129,7 +138,7 @@ object MatrixRegex {
 
     private fun findUserIdMentions(message: String): Map<IntRange, Mention> {
         fun handleMention(result: List<String>, options: List<String>): Mention.User {
-            val match = result[0]
+            val match = result[0].trim()
             val localpart = result[1]
             val domain = result[2]
             val (params, label) = parseOptions(options, anchor = match.startsWith("<a") && match.endsWith("</a>"))
@@ -151,7 +160,7 @@ object MatrixRegex {
             result: List<String>,
             options: List<String>
         ): Mention.Room {
-            val match = result[0]
+            val match = result[0].trim()
             val localpart = result[1]
             val domain = result[2]
             val (params, label) = parseOptions(options, anchor = match.startsWith("<a") && match.endsWith("</a>"))
@@ -170,7 +179,7 @@ object MatrixRegex {
 
     private fun findRoomAliasMentions(message: String): Map<IntRange, Mention> {
         fun handleMention(result: List<String>, options: List<String>): Mention.RoomAlias {
-            val match = result[0]
+            val match = result[0].trim()
             val localpart = result[1]
             val domain = result[2]
             val (params, label) = parseOptions(options, anchor = match.startsWith("<a") && match.endsWith("</a>"))
@@ -191,7 +200,7 @@ object MatrixRegex {
         val ids = eventId.findAll(message).associate {
             val result = it.groupValues.filter(String::isNotBlank)
 
-            val match = result[0]
+            val match = result[0].trim()
             val eventId = result[1]
 
             it.range to Mention.Event(eventId = EventId("$$eventId"), match = match)
@@ -202,7 +211,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0]
+            val match = result[0].trim()
             val roomId = result[1].replaceFirst("roomid/", "!")
             val eventId = result[2]
             val (params, _) = parseOptions(options, false)
@@ -215,7 +224,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0]
+            val match = result[0].trim()
             val roomId = result[1].replaceFirst("roomid/", "!")
             val eventId = result[2]
             val (params, label) = parseOptions(options, true)
@@ -234,7 +243,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0]
+            val match = result[0].trim()
             val roomId = result[1]
             val eventId = result[2]
             val (params, _) = parseOptions(options, false)
@@ -247,7 +256,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0]
+            val match = result[0].trim()
             val roomId = result[1]
             val eventId = result[2]
             val (params, label) = parseOptions(options, true)
