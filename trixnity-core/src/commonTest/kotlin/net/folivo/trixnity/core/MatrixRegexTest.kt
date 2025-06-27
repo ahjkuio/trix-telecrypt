@@ -841,6 +841,16 @@ class MatrixRegexTest : TrixnityBaseTest() {
     }
 
     @Test
+    fun shouldFailVeryLongUserPermalinkWithinAnchorTag() {
+        PermalinkTest.user(
+            "<a href=\"https://matrix.to/#/@${"user".repeat(100)}:example.com\">Hallo</a>",
+            "user".repeat(100),
+            "example.com",
+            expected = false
+        )
+    }
+
+    @Test
     fun shouldPassEncodedUserPermalinkWithinAnchorTag() {
         PermalinkTest.user(
             "<a href=\"https://matrix.to/#/%40user%3Aexample.com\">Hallo</a>",
@@ -861,15 +871,37 @@ class MatrixRegexTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun shouldPassUsersPermalinksWithinAnchorTag() {
+    fun shouldPassOnlyValidUsersPermalinksWithinAnchorTag() {
+        val karl = "<a href=\"https://matrix.to/#/@demobot8:demo.example.de\">Dr. Karl Tanaka (Demo Bot)</a>"
+
+        val mallory = "<a href=\"https://matrix.to/#/@${"mallory".repeat(50)}:demo.example.com\">Dr. Mallory Böse (Demo Bot)</a>"
+
+        val message = "$karl und $mallory wie geht's euch?"
+
+        val result = findMentions(message)
+        result.size shouldBe 1
+
+        result.values.any {
+            it.match == karl
+        } shouldBe true
+        (result.entries.first { it.value.match == karl }.value as Mention.User).userId shouldBe UserId(
+            "demobot8",
+            "demo.example.de"
+        )
+    }
+
+    @Test
+    fun shouldPassMultipleUsersPermalinksWithinAnchorTag() {
         val karl = "<a href=\"https://matrix.to/#/@demobot8:demo.example.de\">Dr. Karl Tanaka (Demo Bot)</a>"
         val wolfgang =
             "<a href=\"https://matrix.to/#/@demobot2:demo.example.de\">Dr. Wolfgang Reidorf (Demo Bot)</a>"
 
-        val message = "$karl und $wolfgang wie geht's euch?"
+        val birgit = "<a href=\"https://matrix.to/#/@demobot12:demo.example.com\">Dr. Birgit Simonis (Demo Bot)</a>"
+
+        val message = "$karl, $birgit und $wolfgang wie geht's euch?"
 
         val result = findMentions(message)
-        result.size shouldBe 2
+        result.size shouldBe 3
 
         result.values.any {
             it.match == karl
@@ -885,6 +917,14 @@ class MatrixRegexTest : TrixnityBaseTest() {
         (result.entries.first { it.value.match == wolfgang }.value as Mention.User).userId shouldBe UserId(
             "demobot2",
             "demo.example.de"
+        )
+
+        result.values.any {
+            it.match == birgit
+        } shouldBe true
+        (result.entries.first { it.value.match == birgit }.value as Mention.User).userId shouldBe UserId(
+            "demobot12",
+            "demo.example.com"
         )
     }
 
