@@ -25,7 +25,7 @@ object MatrixRegex {
     private val roomAliasLocalpartRegex = """(?:[^:\s]+)"""
 
     // https://spec.matrix.org/v1.11/appendices/#opaque-identifiers
-    private val opaqueIdRegex = """(?:[0-9A-Za-z-._~]+)"""
+    private val opaqueIdRegex = """(?:[0-9A-Za-z-._~]{1,255})"""
 
     // https://spec.matrix.org/v1.11/appendices/#server-name
     private const val basePortRegex = """:[0-9]{1,5}"""
