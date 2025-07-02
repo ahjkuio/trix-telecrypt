@@ -299,7 +299,7 @@ class MatrixRegexTest : TrixnityBaseTest() {
 
     @Test
     fun shouldFailUserOver255Bytes() {
-        userIdTest("@${"users".repeat(50)}:example.com", "users".repeat(50), "example.com", expected = false)
+        userIdTest("@${"users".repeat(100)}:example.com", "users".repeat(100), "example.com", expected = false)
     }
 
     @Test
@@ -841,7 +841,7 @@ class MatrixRegexTest : TrixnityBaseTest() {
     }
 
     @Test
-    fun shouldFailVeryLongUserPermalinkWithinAnchorTag() {
+    fun shouldFailUserPermalinkOver255BytesWithinAnchorTag() {
         PermalinkTest.user(
             "<a href=\"https://matrix.to/#/@${"user".repeat(100)}:example.com\">Hallo</a>",
             "user".repeat(100),

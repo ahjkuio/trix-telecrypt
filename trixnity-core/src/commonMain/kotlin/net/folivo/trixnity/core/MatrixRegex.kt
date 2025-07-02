@@ -81,7 +81,7 @@ object MatrixRegex {
 
     // matches at "word"-boundary
     private fun getUriRegex(regex: String, maxLength: Int, prefix: String): String =
-        """(?:^|\s+)(?:(?=$prefix.{0,$maxLength}?(?:\?.*)?(?:\s+|$))$regex)(?:\s+|$)"""
+        """(?=$prefix.{0,$maxLength}?(?:\?.*)?(?:\s+|$))$regex"""
 
     private fun getAnchor(regex: String, maxLength: Int, prefix: String): String =
         """<a href="(?:(?=$prefix.{0,$maxLength}?(?:\?.*)?")$regex)">(.*?)<\/a>"""
@@ -138,7 +138,7 @@ object MatrixRegex {
 
     private fun findUserIdMentions(message: String): Map<IntRange, Mention> {
         fun handleMention(result: List<String>, options: List<String>): Mention.User {
-            val match = result[0].trim()
+            val match = result[0]
             val localpart = result[1]
             val domain = result[2]
             val (params, label) = parseOptions(options, anchor = match.startsWith("<a") && match.endsWith("</a>"))
@@ -160,7 +160,7 @@ object MatrixRegex {
             result: List<String>,
             options: List<String>
         ): Mention.Room {
-            val match = result[0].trim()
+            val match = result[0]
             val localpart = result[1]
             val domain = result[2]
             val (params, label) = parseOptions(options, anchor = match.startsWith("<a") && match.endsWith("</a>"))
@@ -179,7 +179,7 @@ object MatrixRegex {
 
     private fun findRoomAliasMentions(message: String): Map<IntRange, Mention> {
         fun handleMention(result: List<String>, options: List<String>): Mention.RoomAlias {
-            val match = result[0].trim()
+            val match = result[0]
             val localpart = result[1]
             val domain = result[2]
             val (params, label) = parseOptions(options, anchor = match.startsWith("<a") && match.endsWith("</a>"))
@@ -200,7 +200,7 @@ object MatrixRegex {
         val ids = eventId.findAll(message).associate {
             val result = it.groupValues.filter(String::isNotBlank)
 
-            val match = result[0].trim()
+            val match = result[0]
             val eventId = result[1]
 
             it.range to Mention.Event(eventId = EventId("$$eventId"), match = match)
@@ -211,7 +211,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0].trim()
+            val match = result[0]
             val roomId = result[1].replaceFirst("roomid/", "!")
             val eventId = result[2]
             val (params, _) = parseOptions(options, false)
@@ -224,7 +224,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0].trim()
+            val match = result[0]
             val roomId = result[1].replaceFirst("roomid/", "!")
             val eventId = result[2]
             val (params, label) = parseOptions(options, true)
@@ -243,7 +243,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0].trim()
+            val match = result[0]
             val roomId = result[1]
             val eventId = result[2]
             val (params, _) = parseOptions(options, false)
@@ -256,7 +256,7 @@ object MatrixRegex {
                 it.take(3) to it.drop(3)
             }
 
-            val match = result[0].trim()
+            val match = result[0]
             val roomId = result[1]
             val eventId = result[2]
             val (params, label) = parseOptions(options, true)
