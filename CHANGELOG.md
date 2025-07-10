@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Use event filter when filling timeline gaps
 - Retry operations are not stopped when sync is not running
+- Improved APIs for parsing matrix links & mentions
 
 ### Deprecated
 

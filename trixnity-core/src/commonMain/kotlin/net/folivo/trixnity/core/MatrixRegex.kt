@@ -61,7 +61,7 @@ object MatrixRegex {
         """matrix:(roomid\/$opaqueIdRegex:$servernameRegex)\/e\/($opaqueIdRegex)$queryParameterRegex?"""
 
     // https://spec.matrix.org/v1.11/appendices/#matrixto-navigation
-    private val viaArgumentRegex = """(?:\?(via=$servernameRegex))"""
+    private val viaArgumentRegex = """(\?via=([^\s&]+)(?:\&via=([^\s&]+))*)"""
     private val matrixToRegex = """https?:\/\/matrix\.to\/$hash\/"""
     private val userPermalinkRegex =
         """$matrixToRegex$at($userLocalpartRegex)$colon($servernameRegex)$viaArgumentRegex?"""
@@ -287,6 +287,48 @@ object MatrixRegex {
             match.range to match.groupValues.filter(String::isNotBlank).let {
                 handle(it.take(3), it.drop(3))
             }
+        }
+    }
+
+    fun parseUserLink(input: String, label: String?): Mention.User? {
+        val match = userIdUri.matchEntire(input)
+            ?: userIdPermalink.matchEntire(input)
+        return match?.groupValues?.filter(String::isNotBlank)?.let { result ->
+            val (match, localpart, domain) = result
+            val (params, _) = parseOptions(result.drop(3), false)
+            return Mention.User(UserId(localpart, domain), match, params, label)
+        }
+    }
+
+    fun parseRoomIdLink(input: String, label: String?): Mention.Room? {
+        val match = roomIdUri.matchEntire(input)
+            ?: roomIdPermalink.matchEntire(input)
+        return match?.groupValues?.filter(String::isNotBlank)?.let { result ->
+            val (match, localpart, domain) = result
+            val (params, _) = parseOptions(result.drop(3), false)
+            return Mention.Room(RoomId(localpart, domain), match, params, label)
+        }
+    }
+
+    fun parseRoomAliasLink(input: String, label: String?): Mention.RoomAlias? {
+        val match = roomAliasUri.matchEntire(input)
+            ?: roomAliasPermalink.matchEntire(input)
+        return match?.groupValues?.filter(String::isNotBlank)?.let { result ->
+            val (match, localpart, domain) = result
+            val (params, _) = parseOptions(result.drop(3), false)
+            return Mention.RoomAlias(RoomAliasId(localpart, domain), match, params, label)
+        }
+    }
+
+    fun parseEventLink(input: String, label: String?): Mention.Event? {
+        val match = eventIdUri.matchEntire(input)
+            ?: eventIdPermalink.matchEntire(input)
+        return match?.groupValues?.filter(String::isNotBlank)?.let { result ->
+            val match = result[0]
+            val roomId = result[1].replaceFirst("roomid/", "!")
+            val eventId = result[2]
+            val (params, _) = parseOptions(result.drop(3), false)
+            return Mention.Event(RoomId(roomId), EventId("$$eventId"), match, label, params)
         }
     }
 }
