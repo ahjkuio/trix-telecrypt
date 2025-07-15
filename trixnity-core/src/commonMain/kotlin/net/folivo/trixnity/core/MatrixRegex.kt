@@ -3,6 +3,7 @@ package net.folivo.trixnity.core
 import io.ktor.http.*
 import net.folivo.trixnity.core.model.*
 
+@Suppress("DEPRECATION")
 object MatrixRegex {
     // Decode/Encode Grammar
     private fun makeSymboleRegex(symbole: String, code: String) = "(?:(?:$symbole)|(?:$code))"
@@ -93,10 +94,14 @@ object MatrixRegex {
     val roomAliasUri by lazy { roomAliasUriRegex.toRegex(255) }
     val eventIdUri by lazy { eventUriRegex.toRegex(255) }
 
-    private val userIdPermalink by lazy { userPermalinkRegex.toRegex(255) }
-    private val roomIdPermalink by lazy { roomIdPermalinkRegex.toRegex(255) }
-    private val roomAliasPermalink by lazy { roomAliasPermalinkRegex.toRegex(255) }
-    private val eventIdPermalink by lazy { eventPermalinkRegex.toRegex(255) }
+    @Deprecated("matrix.to links should be replaced with matrix: links if possible")
+    val userIdPermalink by lazy { userPermalinkRegex.toRegex(255) }
+    @Deprecated("matrix.to links should be replaced with matrix: links if possible")
+    val roomIdPermalink by lazy { roomIdPermalinkRegex.toRegex(255) }
+    @Deprecated("matrix.to links should be replaced with matrix: links if possible")
+    val roomAliasPermalink by lazy { roomAliasPermalinkRegex.toRegex(255) }
+    @Deprecated("matrix.to links should be replaced with matrix: links if possible")
+    val eventIdPermalink by lazy { eventPermalinkRegex.toRegex(255) }
 
     internal val userIdPermalinkAnchor by lazy { getAnchor(userPermalinkRegex, 255).toRegex() }
     internal val roomIdPermalinkAnchor by lazy { getAnchor(roomIdPermalinkRegex, 255).toRegex() }
