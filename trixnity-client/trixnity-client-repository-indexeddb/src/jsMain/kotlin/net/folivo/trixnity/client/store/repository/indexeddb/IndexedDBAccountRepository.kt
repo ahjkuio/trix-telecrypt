@@ -2,10 +2,12 @@ package net.folivo.trixnity.client.store.repository.indexeddb
 
 import com.juul.indexeddb.Database
 import com.juul.indexeddb.VersionChangeTransaction
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
 import net.folivo.trixnity.client.store.Account
 import net.folivo.trixnity.client.store.repository.AccountRepository
+import kotlin.reflect.typeOf
 
 internal class IndexedDBAccountRepository(json: Json) : AccountRepository,
     IndexedDBFullRepository<Long, Account>(

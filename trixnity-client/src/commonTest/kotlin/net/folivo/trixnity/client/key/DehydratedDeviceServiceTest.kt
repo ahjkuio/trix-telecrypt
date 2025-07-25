@@ -1,5 +1,9 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.olm.Account as OlmAccount
+import net.folivo.trixnity.vodozemac.Ed25519SecretKey
+import net.folivo.trixnity.vodozemac.megolm.GroupSession
+import net.folivo.trixnity.vodozemac.olm.OlmMessage
 import io.github.oshai.kotlinlogging.Level
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -10,7 +14,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.crypto.ClientOlmStore
-import net.folivo.trixnity.client.mocks.KeyServiceMock
 import net.folivo.trixnity.client.mocks.SignServiceMock
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel.Valid
@@ -20,6 +23,7 @@ import net.folivo.trixnity.clientserverapi.model.devices.DehydratedDeviceData
 import net.folivo.trixnity.clientserverapi.model.devices.GetDehydratedDevice
 import net.folivo.trixnity.clientserverapi.model.devices.GetDehydratedDeviceEvents
 import net.folivo.trixnity.clientserverapi.model.devices.SetDehydratedDevice
+import net.folivo.trixnity.core.*
 import net.folivo.trixnity.core.ErrorResponse
 import net.folivo.trixnity.core.MSC3814
 import net.folivo.trixnity.core.MatrixServerException
@@ -37,14 +41,16 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Curve25519Key
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.AesHmacSha2EncryptedData
 import net.folivo.trixnity.crypto.core.SecureRandom
 import net.folivo.trixnity.crypto.core.decryptAesHmacSha2
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
-import net.folivo.trixnity.olm.*
+import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
+import net.folivo.trixnity.test.utils.testClock
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
@@ -62,11 +68,10 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
     private val aliceDevice = "ALICEDEVICE"
 
     private val signServiceMock = SignServiceMock()
-    private val keyServiceMock = KeyServiceMock()
     private val keyStore = getInMemoryKeyStore()
     private val olmCryptoStore = getInMemoryOlmStore()
     private val olmStore = ClientOlmStore(
-        accountStore = getInMemoryAccountStore { updateAccount { it?.copy(olmPickleKey = "") } },
+        accountStore = getInMemoryAccountStore(),
         olmCryptoStore = olmCryptoStore,
         keyStore = keyStore,
         roomStateStore = getInMemoryRoomStateStore(),
@@ -88,7 +93,6 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
     @OptIn(ExperimentalSerializationApi::class)
     private val decryptedOlmEventSerializer =
         requireNotNull(json.serializersModule.getContextual(DecryptedOlmEvent::class))
-    private val clock = Clock.System
     private val matrixClientConfiguration = MatrixClientConfiguration()
 
     private val cut = DehydratedDeviceService(
@@ -98,7 +102,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         json = json,
         olmStore = olmStore,
         signService = signServiceMock,
-        clock = clock,
+        clock = testScope.testClock,
         config = matrixClientConfiguration,
     )
 
@@ -107,8 +111,8 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         val dehydratedDeviceKey = SecureRandom.nextBytes(32)
         var setDehydratedDevice: SetDehydratedDevice.Request? = null
 
-        val (selfSigningPublicKey, selfSigningPrivateKey) = freeAfter(OlmPkSigning.create()) {
-            it.publicKey to it.privateKey
+        val (selfSigningPublicKey, selfSigningPrivateKey) = Ed25519SecretKey().use {
+            it.publicKey to it.base64
         }
 
         apiConfig.endpoints {
@@ -150,8 +154,8 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
 
         val deviceData =
             setDehydratedDevice?.deviceData.shouldBeInstanceOf<DehydratedDeviceData.DehydrationV2Compatibility>()
-        val dehydratedDeviceAccount = OlmAccount.unpickle(
-            "", decryptAesHmacSha2(
+        val dehydratedDeviceAccount = OlmAccount.fromPickle(
+            decryptAesHmacSha2(
                 content = with(deviceData) {
                     AesHmacSha2EncryptedData(
                         iv = iv,
@@ -161,10 +165,10 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
                 },
                 key = dehydratedDeviceKey,
                 name = DehydratedDeviceData.DehydrationV2Compatibility.ALGORITHM
-            ).decodeToString()
+            ).decodeToString(),
         )
 
-        setDehydratedDevice.deviceId shouldBe dehydratedDeviceAccount.identityKeys.curve25519
+        setDehydratedDevice.deviceId shouldBe dehydratedDeviceAccount.curve25519Key.base64
         setDehydratedDevice.deviceKeys.shouldNotBeNull()
         setDehydratedDevice.oneTimeKeys.shouldNotBeNull()
         setDehydratedDevice.fallbackKeys.shouldNotBeNull()
@@ -177,13 +181,13 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         var getDehydratedDeviceCalled = false
         var getDehydratedDeviceEventsCalled = false
 
-        val dehydratedDeviceAccount = OlmAccount.create()
+        val dehydratedDeviceAccount = OlmAccount()
         dehydratedDeviceAccount.generateOneTimeKeys(dehydratedDeviceAccount.maxNumberOfOneTimeKeys)
 
-        val bobAccount = OlmAccount.create()
+        val bobAccount = OlmAccount()
 
         val encryptedData = encryptAesHmacSha2(
-            content = dehydratedDeviceAccount.pickle("").encodeToByteArray(),
+            content = dehydratedDeviceAccount.pickle().encodeToByteArray(),
             key = dehydratedDeviceKey,
             name = DehydratedDeviceData.DehydrationV2Compatibility.ALGORITHM
         )
@@ -194,47 +198,39 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
             mac = encryptedData.mac
         )
 
-        val megolmSession = freeAfter(OlmOutboundGroupSession.create()) { outboundSession ->
-            RoomKeyEventContent(
-                roomId = roomId,
-                sessionId = outboundSession.sessionId,
-                sessionKey = outboundSession.sessionKey,
-                algorithm = EncryptionAlgorithm.Megolm,
-            )
-        }
-        val encryptedMessage = freeAfter(
-            OlmSession.createOutbound(
-                bobAccount,
-                dehydratedDeviceAccount.identityKeys.curve25519,
-                dehydratedDeviceAccount.oneTimeKeys.curve25519.values.first()
-            )
-        ) { olmSession ->
-            olmSession.encrypt(
-                json.encodeToString(
-                    decryptedOlmEventSerializer,
-                    DecryptedOlmEvent(
-                        content = megolmSession,
-                        sender = bob,
-                        senderKeys = keysOf(
-                            Ed25519Key(null, bobAccount.identityKeys.ed25519)
-                        ),
-                        recipient = alice,
-                        recipientKeys = keysOf(
-                            Ed25519Key(null, dehydratedDeviceAccount.identityKeys.ed25519)
-                        ),
-                    )
+        val outboundSession = GroupSession()
+        val megolmSession = RoomKeyEventContent(
+            roomId = roomId,
+            sessionId = outboundSession.sessionId,
+            sessionKey = SessionKeyValue.of(outboundSession.sessionKey),
+            algorithm = EncryptionAlgorithm.Megolm,
+        )
+        val olmSession = bobAccount.createOutboundSession(
+            identityKey = dehydratedDeviceAccount.curve25519Key,
+            oneTimeKey = dehydratedDeviceAccount.oneTimeKeys.values.first(),
+        )
+        val encryptedMessage = olmSession.encrypt(
+            json.encodeToString(
+                decryptedOlmEventSerializer,
+                DecryptedOlmEvent(
+                    content = megolmSession,
+                    sender = bob,
+                    senderKeys = keysOf(
+                        Key.of(null, bobAccount.ed25519Key)
+                    ),
+                    recipient = alice,
+                    recipientKeys = keysOf(
+                        Key.of(null, dehydratedDeviceAccount.ed25519Key)
+                    ),
                 )
             )
-        }
+        ) as OlmMessage.PreKey.Text
         val encryptedMegolmSession =
             OlmEncryptedToDeviceEventContent(
                 ciphertext = mapOf(
-                    dehydratedDeviceAccount.identityKeys.curve25519 to CiphertextInfo(
-                        encryptedMessage.cipherText,
-                        INITIAL_PRE_KEY
-                    )
+                    dehydratedDeviceAccount.curve25519Key.base64 to CiphertextInfo.of(encryptedMessage)
                 ),
-                senderKey = KeyValue.Curve25519KeyValue(bobAccount.identityKeys.curve25519)
+                senderKey = KeyValue.of(bobAccount.curve25519Key)
             )
 
         keyStore.updateDeviceKeys(bob) {
@@ -244,8 +240,8 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
                         DeviceKeys(
                             bob, "BOB_DEVICE", setOf(),
                             keysOf(
-                                Ed25519Key("BOB_DEVICE", bobAccount.identityKeys.ed25519),
-                                Curve25519Key("BOB_DEVICE", bobAccount.identityKeys.curve25519),
+                                Key.of("BOB_DEVICE", bobAccount.ed25519Key),
+                                Key.of("BOB_DEVICE", bobAccount.curve25519Key),
                             )
                         ), mapOf()
                     ),
@@ -289,7 +285,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
             megolmSession.roomId
         ).shouldNotBeNull()
 
-        olmStore.updateOlmSessions(KeyValue.Curve25519KeyValue(bobAccount.identityKeys.curve25519)) {
+        olmStore.updateOlmSessions(KeyValue.of(bobAccount.identityKeys.curve25519)) {
             it shouldBe null
         }
     }
@@ -320,13 +316,13 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         var getDehydratedDeviceCalled = false
         var getDehydratedDeviceEventsCalled = false
 
-        val dehydratedDeviceAccount = OlmAccount.create()
+        val dehydratedDeviceAccount = OlmAccount()
         dehydratedDeviceAccount.generateOneTimeKeys(dehydratedDeviceAccount.maxNumberOfOneTimeKeys)
 
-        val bobAccount = OlmAccount.create()
+        val bobAccount = OlmAccount()
 
         val encryptedData = encryptAesHmacSha2(
-            content = dehydratedDeviceAccount.pickle("").encodeToByteArray(),
+            content = dehydratedDeviceAccount.pickle().encodeToByteArray(),
             key = dehydratedDeviceKey,
             name = DehydratedDeviceData.DehydrationV2Compatibility.ALGORITHM
         )
@@ -337,21 +333,18 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
             mac = encryptedData.mac
         )
 
-        val megolmSession = freeAfter(OlmOutboundGroupSession.create()) { outboundSession ->
+        val megolmSession = GroupSession().use { outboundSession ->
             RoomKeyEventContent(
                 roomId = roomId,
                 sessionId = outboundSession.sessionId,
-                sessionKey = outboundSession.sessionKey,
+                sessionKey = SessionKeyValue.of(outboundSession.sessionKey),
                 algorithm = EncryptionAlgorithm.Megolm,
             )
         }
-        val encryptedMessage = freeAfter(
-            OlmSession.createOutbound(
-                bobAccount,
-                dehydratedDeviceAccount.identityKeys.curve25519,
-                dehydratedDeviceAccount.oneTimeKeys.curve25519.values.first()
-            )
-        ) { olmSession ->
+        val encryptedMessage = bobAccount.createOutboundSession(
+            dehydratedDeviceAccount.curve25519Key,
+            dehydratedDeviceAccount.oneTimeKeys.values.first()
+        ).use { olmSession ->
             olmSession.encrypt(
                 json.encodeToString(
                     decryptedOlmEventSerializer,
@@ -359,11 +352,11 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
                         content = megolmSession,
                         sender = bob,
                         senderKeys = keysOf(
-                            Ed25519Key(null, bobAccount.identityKeys.ed25519)
+                            Key.of(null, bobAccount.identityKeys.ed25519)
                         ),
                         recipient = alice,
                         recipientKeys = keysOf(
-                            Ed25519Key(null, dehydratedDeviceAccount.identityKeys.ed25519)
+                            Key.of(null, dehydratedDeviceAccount.identityKeys.ed25519)
                         ),
                     )
                 )
@@ -372,12 +365,9 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         val encryptedMegolmSession =
             OlmEncryptedToDeviceEventContent(
                 ciphertext = mapOf(
-                    dehydratedDeviceAccount.identityKeys.curve25519 to CiphertextInfo(
-                        encryptedMessage.cipherText,
-                        INITIAL_PRE_KEY
-                    )
+                    dehydratedDeviceAccount.curve25519Key.base64 to CiphertextInfo.of(encryptedMessage)
                 ),
-                senderKey = KeyValue.Curve25519KeyValue(bobAccount.identityKeys.curve25519)
+                senderKey = KeyValue.of(bobAccount.curve25519Key)
             )
 
         keyStore.updateDeviceKeys(bob) {
@@ -387,8 +377,8 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
                         DeviceKeys(
                             bob, "BOB_DEVICE", setOf(),
                             keysOf(
-                                Ed25519Key("BOB_DEVICE", bobAccount.identityKeys.ed25519),
-                                Curve25519Key("BOB_DEVICE", bobAccount.identityKeys.curve25519),
+                                Key.of("BOB_DEVICE", bobAccount.identityKeys.ed25519),
+                                Key.of("BOB_DEVICE", bobAccount.identityKeys.curve25519),
                             )
                         ), mapOf()
                     ),

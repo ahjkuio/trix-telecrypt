@@ -108,7 +108,9 @@ kotlin {
     jvmToolchain()
     addJvmTarget()
     addAndroidTarget()
-    addJsTarget(rootDir)
+    addJsTarget(rootDir) {
+        useCommonJs()
+    }
 
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")

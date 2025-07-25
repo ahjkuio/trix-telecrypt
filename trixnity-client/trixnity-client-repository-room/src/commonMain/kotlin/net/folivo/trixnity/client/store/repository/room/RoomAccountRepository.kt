@@ -2,6 +2,7 @@ package net.folivo.trixnity.client.store.repository.room
 
 import androidx.room.*
 import net.folivo.trixnity.client.store.Account
+import net.folivo.trixnity.client.store.Account.Version
 import net.folivo.trixnity.client.store.repository.AccountRepository
 import net.folivo.trixnity.core.model.UserId
 
@@ -20,6 +21,7 @@ data class RoomAccount(
     val displayName: String? = null,
     val avatarUrl: String? = null,
     val isLocked: Boolean = false,
+    val version: Int? = null,
 )
 
 @Dao
@@ -46,7 +48,7 @@ internal class RoomAccountRepository(
     override suspend fun get(key: Long): Account? = withRoomRead {
         dao.get(key)?.let { entity ->
             Account(
-                olmPickleKey = entity.olmPickleKey ?: throw IllegalStateException("olmPickleKey not found"),
+                olmPickleKey = entity.olmPickleKey,
                 baseUrl = entity.baseUrl ?: throw IllegalStateException("baseUrl not found"),
                 userId = entity.userId ?: throw IllegalStateException("userId not found"),
                 deviceId = entity.deviceId ?: throw IllegalStateException("deviceId not found"),
@@ -58,6 +60,7 @@ internal class RoomAccountRepository(
                 displayName = entity.displayName,
                 avatarUrl = entity.avatarUrl,
                 isLocked = entity.isLocked,
+                version = Version.entries[entity.version ?: 0]
             )
         }
     }
@@ -78,6 +81,7 @@ internal class RoomAccountRepository(
                 displayName = value.displayName,
                 avatarUrl = value.avatarUrl,
                 isLocked = value.isLocked,
+                version = value.version.ordinal,
             )
         )
     }

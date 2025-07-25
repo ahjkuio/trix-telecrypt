@@ -22,7 +22,7 @@ import kotlin.test.Test
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
-class RoomOutboxMessageStoreTest : TrixnityBaseTest() {
+class RoomOutboxMegolmPkEncryptionByteMessageStoreTest : TrixnityBaseTest() {
 
     private val room = RoomId("!room:server")
 
@@ -40,8 +40,8 @@ class RoomOutboxMessageStoreTest : TrixnityBaseTest() {
 
     @Test
     fun `init » fill cache with values from repository`() = runTest {
-        val message1 = RoomOutboxMessage(room, "t1", Text(""), Clock.System.now())
-        val message2 = RoomOutboxMessage(room, "t2", Text(""), Clock.System.now())
+        val message1 = RoomOutboxMessage(room, "t1", Text(""), testClock.now())
+        val message2 = RoomOutboxMessage(room, "t2", Text(""), testClock.now())
         roomOutboxMessageRepository.save(RoomOutboxMessageRepositoryKey(room, "t1"), message1)
         roomOutboxMessageRepository.save(RoomOutboxMessageRepositoryKey(room, "t2"), message2)
 
@@ -54,7 +54,7 @@ class RoomOutboxMessageStoreTest : TrixnityBaseTest() {
     fun `handle massive save and delete`() = runTest {
         backgroundScope.launch {
             cut.getAll().flattenValues().collect { outbox ->
-                outbox.forEach { cut.update(it.roomId, it.transactionId) { it?.copy(sentAt = Clock.System.now()) } }
+                outbox.forEach { cut.update(it.roomId, it.transactionId) { it?.copy(sentAt = testClock.now()) } }
                 delay(10)
             }
         }
@@ -66,7 +66,7 @@ class RoomOutboxMessageStoreTest : TrixnityBaseTest() {
         }
         repeat(50) { i ->
             cut.update(room, i.toString()) {
-                RoomOutboxMessage(room, i.toString(), Text(""), Clock.System.now())
+                RoomOutboxMessage(room, i.toString(), Text(""), testClock.now())
             }
         }
         cut.getAll().flatten().first { it.isEmpty() } // we get a timeout if this never succeeds

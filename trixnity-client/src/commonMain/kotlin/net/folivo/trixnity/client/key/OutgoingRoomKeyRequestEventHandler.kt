@@ -1,11 +1,14 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.megolm.ExportedSessionKey
+import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import net.folivo.trixnity.client.CurrentSyncState
 import net.folivo.trixnity.client.store.*
 import net.folivo.trixnity.client.utils.retry
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.core.*
 import net.folivo.trixnity.core.ClientEventEmitter.Priority
@@ -20,11 +23,10 @@ import net.folivo.trixnity.crypto.key.get
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmDecrypter
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.olm.OlmInboundGroupSession
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.utils.nextString
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import net.folivo.trixnity.vodozemac.PickleKey as PickleKey
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.key.OutgoingRoomKeyRequestEventHandler")
 
@@ -73,8 +75,8 @@ class OutgoingRoomKeyRequestEventHandlerImpl(
 
             val (firstKnownIndex, pickledSession) =
                 try {
-                    freeAfter(OlmInboundGroupSession.import(content.sessionKey)) {
-                        it.firstKnownIndex to it.pickle(checkNotNull(accountStore.getAccount()?.olmPickleKey))
+                    InboundGroupSession.import(sessionKey = ExportedSessionKey.of(content.exportedSession)).use {
+                        it.firstKnownIndex to it.pickle(PickleKey(accountStore.getAccount()!!.olmPickleKey))
                     }
                 } catch (exception: Exception) {
                     log.warn(exception) { "could not import olm inbound session" }
@@ -87,7 +89,7 @@ class OutgoingRoomKeyRequestEventHandlerImpl(
                     senderKey = content.senderKey,
                     sessionId = content.sessionId,
                     roomId = content.roomId,
-                    firstKnownIndex = firstKnownIndex,
+                    firstKnownIndex = firstKnownIndex.toLong(),
                     isTrusted = false, // TODO we could add more trust, if we verify the key chain
                     hasBeenBackedUp = false, // actually not known if it has been backed up
                     senderSigningKey = content.senderClaimedKey,

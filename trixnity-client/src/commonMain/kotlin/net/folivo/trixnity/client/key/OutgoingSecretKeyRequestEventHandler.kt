@@ -1,5 +1,9 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.Ed25519PublicKey
+import net.folivo.trixnity.vodozemac.Ed25519SecretKey
+import net.folivo.trixnity.vodozemac.PickleKey
+import net.folivo.trixnity.vodozemac.olm.Account
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.util.reflect.*
 import kotlinx.coroutines.CoroutineScope
@@ -27,10 +31,8 @@ import net.folivo.trixnity.crypto.core.decryptAesHmacSha2
 import net.folivo.trixnity.crypto.key.get
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmDecrypter
-import net.folivo.trixnity.olm.OlmAccount
-import net.folivo.trixnity.olm.OlmPkSigning
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.utils.decodeUnpaddedBase64Bytes
+import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import net.folivo.trixnity.utils.nextString
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -141,10 +143,14 @@ class OutgoingSecretKeyRequestEventHandler(
             }
 
             val secretType = request.content.name?.let { SecretType.ofId(it) }
+
+            @OptIn(MSC3814::class)
             val publicKeyMatches = when (secretType) {
                 SecretType.M_CROSS_SIGNING_USER_SIGNING, SecretType.M_CROSS_SIGNING_SELF_SIGNING -> {
                     val generatedPublicKey = try {
-                        freeAfter(OlmPkSigning.create(content.secret)) { it.publicKey }
+                        Ed25519SecretKey(content.secret)
+                            .use(Ed25519SecretKey::publicKey)
+                            .use(Ed25519PublicKey::base64)
                     } catch (error: Exception) {
                         log.warn(error) { "could not generate public key from received secret" }
                         return
@@ -163,7 +169,7 @@ class OutgoingSecretKeyRequestEventHandler(
                         .getOrElse { false }
                 }
 
-                @OptIn(MSC3814::class) SecretType.M_DEHYDRATED_DEVICE -> @OptIn(MSC3814::class) {
+                SecretType.M_DEHYDRATED_DEVICE -> {
                     try {
                         val deviceData = api.device.getDehydratedDevice()
                             .onFailure {
@@ -182,7 +188,7 @@ class OutgoingSecretKeyRequestEventHandler(
                                     ),
                                     content.secret.decodeUnpaddedBase64Bytes(), deviceData.algorithm
                                 ).decodeToString()
-                                freeAfter(OlmAccount.unpickle("", olmPickle)) {}
+                                Account.fromPickle(olmPickle)
                                 true
                             }
 

@@ -1,5 +1,6 @@
 package net.folivo.trixnity.client.verification
 
+import net.folivo.trixnity.vodozemac.VodozemacException
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldExist
@@ -58,7 +59,6 @@ import net.folivo.trixnity.core.model.keys.Key.Curve25519Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService
-import net.folivo.trixnity.olm.OlmLibraryException
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.test.utils.testClock
@@ -387,7 +387,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
             }
         }
         olmEncryptionServiceMock.returnEncryptOlm =
-            Result.failure(OlmEncryptionService.EncryptOlmError.OlmLibraryError(OlmLibraryException("dino")))
+            Result.failure(OlmEncryptionService.EncryptOlmError.OlmLibraryError(VodozemacException("dino")))
         val createdVerification = cut.createDeviceVerificationRequest(bobUserId, setOf(bobDeviceId)).getOrThrow()
         val activeDeviceVerification = cut.activeDeviceVerification.filterNotNull().first()
         createdVerification shouldBe activeDeviceVerification
@@ -445,7 +445,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                         id = EventId("0"),
                         sender = bobUserId,
                         roomId = roomId,
-                        Clock.System.now().toEpochMilliseconds(),
+                        originTimestamp = testClock.now().toEpochMilliseconds(),
                         stateKey = bobUserId.full
                     )
                 )
@@ -484,7 +484,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             id = EventId("0"),
                             sender = bobUserId,
                             roomId = abandonedRoom,
-                            Clock.System.now().toEpochMilliseconds(),
+                            originTimestamp = testClock.now().toEpochMilliseconds(),
                             stateKey = bobUserId.full
                         )
                     )
@@ -499,7 +499,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             id = EventId("0"),
                             sender = bobUserId,
                             roomId = roomId,
-                            Clock.System.now().toEpochMilliseconds(),
+                            originTimestamp = testClock.now().toEpochMilliseconds(),
                             stateKey = bobUserId.full
                         )
                     )
@@ -515,7 +515,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             roomId = roomId,
                             content = message,
                             eventId = EventId("bla"),
-                            createdAt = Clock.System.now(),
+                            createdAt = testClock.now(),
                         )
                     )
                 )
@@ -537,7 +537,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             id = EventId("0"),
                             sender = bobUserId,
                             roomId = roomId,
-                            Clock.System.now().toEpochMilliseconds(),
+                            originTimestamp = testClock.now().toEpochMilliseconds(),
                             stateKey = bobUserId.full
                         )
                     )

@@ -1,5 +1,10 @@
 package net.folivo.trixnity.crypto.olm
 
+import net.folivo.trixnity.vodozemac.Curve25519PublicKey
+import net.folivo.trixnity.vodozemac.VodozemacException
+import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
+import net.folivo.trixnity.vodozemac.megolm.SessionKey
+import net.folivo.trixnity.vodozemac.olm.Account
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
@@ -18,13 +23,11 @@ import net.folivo.trixnity.core.model.keys.EncryptionAlgorithm
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.model.keys.KeyAlgorithm
 import net.folivo.trixnity.core.model.keys.Keys
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.crypto.sign.SignService
-import net.folivo.trixnity.olm.OlmAccount
-import net.folivo.trixnity.olm.OlmInboundGroupSession
-import net.folivo.trixnity.olm.OlmLibraryException
-import net.folivo.trixnity.olm.freeAfter
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import net.folivo.trixnity.vodozemac.PickleKey as PickleKey
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.crypto.olm.OlmEventHandler")
 
@@ -59,12 +62,12 @@ class OlmEventHandler(
         if (forgetFallbackKeyAfter != null && forgetFallbackKeyAfter < clock.now()) {
             log.debug { "forget old fallback key" }
             store.updateOlmAccount { pickledOlmAccount ->
-                freeAfter(
-                    OlmAccount.unpickle(store.getOlmPickleKey(), pickledOlmAccount),
-                ) { olmAccount ->
-                    olmAccount.forgetOldFallbackKey()
-                    olmAccount.pickle(store.getOlmPickleKey())
-                }
+                val olmAccount = Account.fromPickle(
+                    pickledOlmAccount,
+                    PickleKey(store.getOlmPickleKey())
+                )
+                olmAccount.forgetFallbackKey()
+                olmAccount.pickle(PickleKey(store.getOlmPickleKey()))
             }
             store.updateForgetFallbackKeyAfter { null }
         }
@@ -78,38 +81,36 @@ class OlmEventHandler(
 
         log.debug { "handle change of own olm keys server count (oneTimeKeysCount=$oneTimeKeysCount, fallbackKeyTypes=$fallbackKeyTypes)" }
         store.updateOlmAccount { pickledOlmAccount ->
-            freeAfter(
-                OlmAccount.unpickle(store.getOlmPickleKey(), pickledOlmAccount)
-            ) { olmAccount ->
-                newOneTimeKeys = olmAccount.oneTimeKeys.curve25519.toCurve25519Keys()
-                if (newOneTimeKeys != null) log.debug { "found one time keys marked as unpublished" }
-                if (oneTimeKeysCount != null // violates the spec, but Synapse is doing it
-                    && newOneTimeKeys.isNullOrEmpty()
-                ) {
-                    val generateOneTimeKeysCount =
-                        (olmAccount.maxNumberOfOneTimeKeys / 2 - (oneTimeKeysCount[KeyAlgorithm.SignedCurve25519] ?: 0))
-                            .coerceAtLeast(0)
-                    if (generateOneTimeKeysCount > 0) {
-                        val generateOneTimeKeysCountWithBuffer =
-                            generateOneTimeKeysCount + olmAccount.maxNumberOfOneTimeKeys / 10
-                        log.debug { "generate $generateOneTimeKeysCountWithBuffer new one time key" }
-                        olmAccount.generateOneTimeKeys(generateOneTimeKeysCountWithBuffer)
-                        newOneTimeKeys = olmAccount.oneTimeKeys.curve25519.toCurve25519Keys()
-                    }
+            val olmAccount =
+                Account.fromPickle(pickledOlmAccount, PickleKey(store.getOlmPickleKey()))
+            newOneTimeKeys = olmAccount.oneTimeKeys.toCurve25519Keys()
+            if (newOneTimeKeys != null) log.debug { "found one time keys marked as unpublished" }
+            if (oneTimeKeysCount != null // violates the spec, but Synapse is doing it
+                && newOneTimeKeys.isNullOrEmpty()
+            ) {
+                val generateOneTimeKeysCount =
+                    (olmAccount.maxNumberOfOneTimeKeys / 2 - (oneTimeKeysCount[KeyAlgorithm.SignedCurve25519] ?: 0))
+                        .coerceAtLeast(0)
+                if (generateOneTimeKeysCount > 0) {
+                    val generateOneTimeKeysCountWithBuffer =
+                        generateOneTimeKeysCount + olmAccount.maxNumberOfOneTimeKeys / 4 // TODO why 4
+                    log.debug { "generate $generateOneTimeKeysCountWithBuffer new one time key" }
+                    olmAccount.generateOneTimeKeys(generateOneTimeKeysCountWithBuffer)
+                    newOneTimeKeys = olmAccount.oneTimeKeys.toCurve25519Keys()
                 }
-
-                newFallbackKeys = olmAccount.unpublishedFallbackKey.curve25519.toCurve25519Keys(fallback = true)
-                if (newFallbackKeys != null) log.debug { "found fallback key marked as unpublished" }
-                if (newFallbackKeys.isNullOrEmpty()
-                    && fallbackKeyTypes != null // violates the spec, but Synapse is doing it
-                    && fallbackKeyTypes.contains(KeyAlgorithm.SignedCurve25519).not()
-                ) {
-                    log.debug { "generate new fallback key" }
-                    olmAccount.generateFallbackKey()
-                    newFallbackKeys = olmAccount.unpublishedFallbackKey.curve25519.toCurve25519Keys(fallback = true)
-                }
-                olmAccount.pickle(store.getOlmPickleKey())
             }
+
+            newFallbackKeys = olmAccount.fallbackKey?.let(::mapOf)?.toCurve25519Keys(fallback = true)
+            if (newFallbackKeys != null) log.debug { "found fallback key marked as unpublished" }
+            if (newFallbackKeys.isNullOrEmpty()
+                && fallbackKeyTypes != null // violates the spec, but Synapse is doing it
+                && fallbackKeyTypes.contains(KeyAlgorithm.SignedCurve25519).not()
+            ) {
+                log.debug { "generate new fallback key" }
+                olmAccount.generateFallbackKey()
+                newFallbackKeys = olmAccount.fallbackKey?.let(::mapOf)?.toCurve25519Keys(fallback = true)
+            }
+            olmAccount.pickle(PickleKey(store.getOlmPickleKey()))
         }
         if (newOneTimeKeys != null || newFallbackKeys != null) {
             log.debug { "upload ${newOneTimeKeys?.size ?: 0} one time keys and ${newFallbackKeys?.size ?: 0} fallback keys." }
@@ -126,13 +127,13 @@ class OlmEventHandler(
             }
 
             store.updateOlmAccount { pickledOlmAccount ->
-                freeAfter(
-                    OlmAccount.unpickle(store.getOlmPickleKey(), pickledOlmAccount)
-                ) { olmAccount ->
-                    log.debug { "mark keys as published" }
-                    olmAccount.markKeysAsPublished()
-                    olmAccount.pickle(store.getOlmPickleKey())
-                }
+                val olmAccount = Account.fromPickle(
+                    pickledOlmAccount,
+                    PickleKey(store.getOlmPickleKey())
+                )
+                log.debug { "mark keys as published" }
+                olmAccount.markKeysAsPublished()
+                olmAccount.pickle(PickleKey(store.getOlmPickleKey()))
             }
 
             newFallbackKeys // we can forget the old fallback key, when we had to generate a new one and successfully set it
@@ -145,14 +146,18 @@ class OlmEventHandler(
         log.trace { "finished handle change of own olm keys server count" }
     }
 
-    private suspend fun Map<String, String>.toCurve25519Keys(fallback: Boolean? = null) =
-        Keys(this.map {
+    private suspend fun Map<String, Curve25519PublicKey>.toCurve25519Keys(fallback: Boolean? = null) =
+        map { (keyId, key) ->
             signService.signCurve25519Key(
-                keyId = it.key,
-                keyValue = it.value,
+                keyId = keyId,
+                keyValue = key.base64,
                 fallback = fallback
             )
-        }.toSet()).ifEmpty { null }
+        }
+            .toSet()
+            .let(::Keys)
+            .ifEmpty { null }
+
 
     internal suspend fun handleOlmEncryptedRoomKeyEventContent(event: DecryptedOlmEventContainer) {
         val content = event.decrypted.content
@@ -164,10 +169,11 @@ class OlmEventHandler(
                 return
             }
             try {
-                val (firstKnownIndex, pickledSession) =
-                    freeAfter(OlmInboundGroupSession.create(content.sessionKey)) {
-                        it.firstKnownIndex to it.pickle(checkNotNull(store.getOlmPickleKey()))
+                val (firstKnownIndex, pickledSession) = InboundGroupSession(sessionKey = SessionKey.of(content.sessionKey))
+                    .use {
+                        it.firstKnownIndex.toLong() to it.pickle(PickleKey(store.getOlmPickleKey()))
                     }
+
                 store.updateInboundMegolmSession(content.sessionId, content.roomId) {
                     if (it != null && it.firstKnownIndex <= firstKnownIndex) it
                     else StoredInboundMegolmSession(
@@ -182,7 +188,7 @@ class OlmEventHandler(
                         pickled = pickledSession,
                     )
                 }
-            } catch (exception: OlmLibraryException) {
+            } catch (exception: VodozemacException) {
                 log.warn { "ignore inbound megolm session due to: ${exception.message}" }
                 null
             }

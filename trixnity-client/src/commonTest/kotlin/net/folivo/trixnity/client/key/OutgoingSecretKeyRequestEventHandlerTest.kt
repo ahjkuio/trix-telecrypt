@@ -1,5 +1,8 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.*
+import net.folivo.trixnity.vodozemac.olm.Account
+import net.folivo.trixnity.vodozemac.pkencryption.PkDecryption
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.maps.shouldHaveSize
@@ -13,6 +16,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.JsonPrimitive
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.mocks.KeyBackupServiceMock
@@ -48,10 +52,6 @@ import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.SecureRandom
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
-import net.folivo.trixnity.olm.OlmAccount
-import net.folivo.trixnity.olm.OlmPkDecryption
-import net.folivo.trixnity.olm.OlmPkSigning
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.test.utils.*
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -66,6 +66,7 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(MSC3814::class)
 class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
+
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
     private val aliceDevice = "ALICEDEVICE"
@@ -97,13 +98,23 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
         ), bob
     )
 
-    private val _crossSigningKeys by suspendLazy { freeAfter(OlmPkSigning.create(null)) { it.publicKey to it.privateKey } }
-    private val crossSigningPublicKey by suspendLazy { _crossSigningKeys.first }
-    private val crossSigningPrivateKey by suspendLazy { _crossSigningKeys.second }
+    private val _crossSigningKeys = Ed25519SecretKey().use {
+        val privateKey = it.base64
+        val publicKey = it.publicKey.use(Ed25519PublicKey::base64)
 
-    private val _backupKeys by suspendLazy { freeAfter(OlmPkDecryption.create(null)) { it.publicKey to it.privateKey } }
-    private val keyBackupPublicKey by suspendLazy { _backupKeys.first }
-    private val keyBackupPrivateKey by suspendLazy { _backupKeys.second }
+        publicKey to privateKey
+    }
+    private val crossSigningPublicKey = _crossSigningKeys.first
+    private val crossSigningPrivateKey = _crossSigningKeys.second
+
+    private val _backupKeys = PkDecryption().use {
+        val privateKey = it.secretKey.use(Curve25519SecretKey::base64)
+        val publicKey = it.publicKey.use(Curve25519PublicKey::base64)
+
+        publicKey to privateKey
+    }
+    private val keyBackupPublicKey = _backupKeys.first
+    private val keyBackupPrivateKey = _backupKeys.second
 
     private val aliceDevice2Key = Key.Ed25519Key(aliceDevice, "aliceDevice2KeyValue")
 
@@ -219,7 +230,11 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
         runTest {
             setDeviceKeys(true)
             setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf(aliceDevice))
-            setCrossSigningKeys(freeAfter(OlmPkSigning.create(null)) { it.publicKey })
+            setCrossSigningKeys(
+                Ed25519SecretKey()
+                    .use(Ed25519SecretKey::publicKey)
+                    .use(Ed25519PublicKey::base64)
+            )
             val secretEventContent = UserSigningKeyEventContent(mapOf())
             globalAccountDataStore.save(GlobalAccountDataEvent(secretEventContent))
             cut.handleOutgoingKeyRequestAnswer(
@@ -241,7 +256,11 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
             keyBackup.returnKeyBackupCanBeTrusted = false
             setDeviceKeys(true)
             setRequest(SecretType.M_MEGOLM_BACKUP_V1, setOf(aliceDevice))
-            returnRoomKeysVersion(freeAfter(OlmPkDecryption.create(null)) { it.publicKey })
+            returnRoomKeysVersion(
+                PkDecryption()
+                    .use(PkDecryption::publicKey)
+                    .use(Curve25519PublicKey::base64)
+            )
             val secretEventContent = MegolmBackupV1EventContent(mapOf())
             globalAccountDataStore.save(GlobalAccountDataEvent(secretEventContent))
             cut.handleOutgoingKeyRequestAnswer(
@@ -538,7 +557,9 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
                     KeyRequestAction.REQUEST,
                     aliceDevice,
                     "requestId1"
-                ), setOf("DEVICE_2"), Clock.System.now()
+                ),
+                setOf("DEVICE_2"),
+                testClock.now(),
             )
         )
         keyStore.getAllSecretKeyRequestsFlow().first { it.size == 1 }
@@ -606,7 +627,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
 
     private var sendToDeviceEvents: Map<UserId, Map<String, ToDeviceEventContent>>? = null
 
-    private suspend fun handleChangedSecretsSetup() {
+    private suspend fun TestScope.handleChangedSecretsSetup() {
         apiConfig.endpoints {
             matrixJsonEndpoint(
                 SendToDevice("m.secret.request", "*"),
@@ -621,7 +642,9 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
                     KeyRequestAction.REQUEST,
                     aliceDevice,
                     "requestId1"
-                ), setOf("DEVICE_2"), Clock.System.now()
+                ),
+                setOf("DEVICE_2"),
+                testClock.now(),
             )
         )
         keyStore.getAllSecretKeyRequestsFlow().first { it.size == 1 }
@@ -693,7 +716,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
         }
     }
 
-    private suspend fun setRequest(secretType: SecretType, receiverDeviceIds: Set<String>) {
+    private suspend fun TestScope.setRequest(secretType: SecretType, receiverDeviceIds: Set<String>) {
         keyStore.addSecretKeyRequest(
             StoredSecretKeyRequest(
                 SecretKeyRequestEventContent(
@@ -701,7 +724,9 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
                     KeyRequestAction.REQUEST,
                     "OWN_ALICE_DEVICE",
                     "requestId"
-                ), receiverDeviceIds, Clock.System.now()
+                ),
+                receiverDeviceIds,
+                testClock.now(),
             )
         )
         keyStore.getAllSecretKeyRequestsFlow().first { it.size == 1 }
@@ -751,7 +776,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
                     deviceData =
                         with(
                             encryptAesHmacSha2(
-                                (pickle ?: freeAfter(OlmAccount.create()) { it.pickle("") }).encodeToByteArray(),
+                                (pickle ?: Account().pickle()).encodeToByteArray(),
                                 key.decodeUnpaddedBase64Bytes(),
                                 DehydratedDeviceData.DehydrationV2Compatibility.ALGORITHM
                             )

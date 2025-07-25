@@ -33,6 +33,7 @@ kotlin {
 
                 implementation(libs.exposed.dao)
                 implementation(libs.exposed.jdbc)
+                implementation("org.flywaydb:flyway-core:10.20.1")
             }
         }
         jvmTest {

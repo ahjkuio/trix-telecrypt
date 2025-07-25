@@ -11,7 +11,7 @@ import net.folivo.trixnity.test.utils.runTest
 import kotlin.test.Test
 import kotlin.time.Instant
 
-class RoomOutboxMessageSerializationTest : TrixnityBaseTest() {
+class RoomOutboxMegolmPkEncryptionByteMessageSerializationTest : TrixnityBaseTest() {
     private val json = createMatrixEventJson()
 
     private val roomOutboxMessage = RoomOutboxMessage(

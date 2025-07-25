@@ -1,5 +1,6 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.Ed25519SecretKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.util.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -8,7 +9,6 @@ import net.folivo.trixnity.client.MatrixClientConfiguration
 import net.folivo.trixnity.client.flatMap
 import net.folivo.trixnity.client.room.RoomService
 import net.folivo.trixnity.client.store.*
-import net.folivo.trixnity.client.store.KeySignatureTrustLevel.CrossSigned
 import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.clientserverapi.client.UIA
 import net.folivo.trixnity.clientserverapi.client.injectOnSuccessIntoUIA
@@ -27,22 +27,19 @@ import net.folivo.trixnity.core.model.events.m.room.EncryptedMessageEventContent
 import net.folivo.trixnity.core.model.events.m.secretstorage.DefaultSecretKeyEventContent
 import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventContent
 import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventContent.AesHmacSha2Key
-import net.folivo.trixnity.core.model.keys.CrossSigningKeys
+import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.CrossSigningKeysUsage.*
-import net.folivo.trixnity.core.model.keys.DeviceKeys
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
-import net.folivo.trixnity.core.model.keys.keysOf
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.SecureRandom
 import net.folivo.trixnity.crypto.core.createAesHmacSha2MacFromKey
 import net.folivo.trixnity.crypto.key.*
 import net.folivo.trixnity.crypto.key.DeviceTrustLevel
 import net.folivo.trixnity.crypto.key.UserTrustLevel
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.crypto.sign.SignService
 import net.folivo.trixnity.crypto.sign.SignWith
 import net.folivo.trixnity.crypto.sign.sign
-import net.folivo.trixnity.olm.OlmPkSigning
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import kotlin.random.Random
 
@@ -141,43 +138,46 @@ class KeyServiceImpl(
             result = api.user.setAccountData(secretKeyEventContent, userInfo.userId, keyId)
                 .flatMap { api.user.setAccountData(DefaultSecretKeyEventContent(keyId), userInfo.userId) }
                 .flatMap {
-                    val (masterSigningPrivateKey, masterSigningPublicKey) =
-                        freeAfter(OlmPkSigning.create()) { it.privateKey to it.publicKey }
+                    val (masterSigningPrivateKey, masterSigningPublicKey) = Ed25519SecretKey().use {
+                        it.base64 to it.publicKey
+                    }
                     val masterSigningKey = signService.sign(
                         CrossSigningKeys(
                             userId = userInfo.userId,
                             usage = setOf(MasterKey),
-                            keys = keysOf(Ed25519Key(masterSigningPublicKey, masterSigningPublicKey))
+                            keys = keysOf(Key.of(masterSigningPublicKey))
                         ),
                         signWith = SignWith.KeyPair(
                             privateKey = masterSigningPrivateKey,
-                            publicKey = masterSigningPublicKey
+                            publicKey = KeyValue.of(masterSigningPublicKey),
                         )
                     )
-                    val (selfSigningPrivateKey, selfSigningPublicKey) =
-                        freeAfter(OlmPkSigning.create()) { it.privateKey to it.publicKey }
+                    val (selfSigningPrivateKey, selfSigningPublicKey) = Ed25519SecretKey().use {
+                        it.base64 to it.publicKey
+                    }
                     val selfSigningKey = signService.sign(
                         CrossSigningKeys(
                             userId = userInfo.userId,
                             usage = setOf(SelfSigningKey),
-                            keys = keysOf(Ed25519Key(selfSigningPublicKey, selfSigningPublicKey))
+                            keys = keysOf(Key.of(selfSigningPublicKey))
                         ),
                         signWith = SignWith.KeyPair(
                             privateKey = masterSigningPrivateKey,
-                            publicKey = masterSigningPublicKey
+                            publicKey = KeyValue.of(masterSigningPublicKey),
                         )
                     )
-                    val (userSigningPrivateKey, userSigningPublicKey) =
-                        freeAfter(OlmPkSigning.create()) { it.privateKey to it.publicKey }
+                    val (userSigningPrivateKey, userSigningPublicKey) = Ed25519SecretKey().use {
+                        it.base64 to it.publicKey
+                    }
                     val userSigningKey = signService.sign(
                         CrossSigningKeys(
                             userId = userInfo.userId,
                             usage = setOf(UserSigningKey),
-                            keys = keysOf(Ed25519Key(userSigningPublicKey, userSigningPublicKey))
+                            keys = keysOf(Key.of(userSigningPublicKey))
                         ),
                         signWith = SignWith.KeyPair(
                             privateKey = masterSigningPrivateKey,
-                            publicKey = masterSigningPublicKey
+                            publicKey = KeyValue.of(masterSigningPublicKey),
                         )
                     )
 
@@ -264,7 +264,7 @@ class KeyServiceImpl(
                                 recoveryKey,
                                 keyId,
                                 masterSigningPrivateKey,
-                                masterSigningPublicKey
+                                KeyValue.of(masterSigningPublicKey),
                             )
                         }
                         .flatMap {
@@ -286,7 +286,7 @@ class KeyServiceImpl(
                         log.debug { "wait for own device keys to be marked as cross signed and verified" }
                         keyStore.getDeviceKey(userInfo.userId, userInfo.deviceId)
                             .mapNotNull { it?.trustLevel }
-                            .first { it is CrossSigned && it.verified }
+                            .first { it is KeySignatureTrustLevel.CrossSigned && it.verified }
                         _bootstrapRunning.value = false
                         log.debug { "finished bootstrapping" }
                     }

@@ -1,5 +1,6 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.Ed25519SecretKey
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.ktor.util.*
@@ -36,8 +37,6 @@ import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.getValue
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.test.utils.suspendLazy
-import net.folivo.trixnity.olm.OlmPkSigning
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import net.folivo.trixnity.utils.encodeUnpaddedBase64
@@ -77,9 +76,9 @@ class KeyTrustServiceTest : TrixnityBaseTest() {
     }
     private val keyId = "keyId"
 
-    private val _masterSigningKeys = suspendLazy { freeAfter(OlmPkSigning.create(null)) { it.privateKey to it.publicKey } }
-    private val masterSigningPrivateKey by _masterSigningKeys.map { it.first }
-    private val masterSigningPublicKey by _masterSigningKeys.map { it.second }
+    private val _masterSigningKeys = Ed25519SecretKey()
+    private val masterSigningPrivateKey = _masterSigningKeys.base64
+    private val masterSigningPublicKey = _masterSigningKeys.publicKey.base64
 
     private val encryptedMasterSigningKey by suspendLazy {
         MasterKeyEventContent(

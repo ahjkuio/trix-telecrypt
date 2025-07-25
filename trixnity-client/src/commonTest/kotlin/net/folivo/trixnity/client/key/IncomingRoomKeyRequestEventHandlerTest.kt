@@ -1,5 +1,7 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.megolm.GroupSession
+import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import net.folivo.trixnity.client.getInMemoryAccountStore
@@ -24,9 +26,6 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.olm.OlmInboundGroupSession
-import net.folivo.trixnity.olm.OlmOutboundGroupSession
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
@@ -44,7 +43,7 @@ class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
     private val aliceDevice = "ALICEDEVICE"
     private val bobDevice = "BOBDEVICE"
 
-    private val accountStore = getInMemoryAccountStore { updateAccount { it?.copy(olmPickleKey = "") } }
+    private val accountStore = getInMemoryAccountStore()
     private val keyStore = getInMemoryKeyStore()
     private val olmStore = getInMemoryOlmStore()
 
@@ -211,21 +210,22 @@ class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
             )
         )
         olmStore.updateInboundMegolmSession(sessionId, room) {
-            freeAfter(OlmOutboundGroupSession.create()) { outboundSession ->
-                freeAfter(OlmInboundGroupSession.create(outboundSession.sessionKey)) { inboundSession ->
-                    StoredInboundMegolmSession(
-                        senderKey = senderKey.value,
-                        senderSigningKey = senderSigningKey.value,
-                        sessionId = sessionId,
-                        roomId = room,
-                        firstKnownIndex = inboundSession.firstKnownIndex,
-                        hasBeenBackedUp = true,
-                        isTrusted = true,
-                        forwardingCurve25519KeyChain = listOf(),
-                        pickled = inboundSession.pickle("")
-                    )
-                }
-            }
+            val outboundSession = GroupSession()
+            val inboundSession = InboundGroupSession(
+                sessionKey = outboundSession.sessionKey
+            )
+
+            StoredInboundMegolmSession(
+                senderKey = senderKey.value,
+                senderSigningKey = senderSigningKey.value,
+                sessionId = sessionId,
+                roomId = room,
+                firstKnownIndex = inboundSession.firstKnownIndex.toLong(),
+                hasBeenBackedUp = true,
+                isTrusted = true,
+                forwardingCurve25519KeyChain = listOf(),
+                pickled = inboundSession.pickle(),
+            )
         }
     }
 
@@ -244,21 +244,22 @@ class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
             )
         )
         olmStore.updateInboundMegolmSession(sessionId, room) {
-            freeAfter(OlmOutboundGroupSession.create()) { outboundSession ->
-                freeAfter(OlmInboundGroupSession.create(outboundSession.sessionKey)) { inboundSession ->
-                    StoredInboundMegolmSession(
-                        senderKey = senderKey.value,
-                        senderSigningKey = senderSigningKey.value,
-                        sessionId = sessionId,
-                        roomId = room,
-                        firstKnownIndex = inboundSession.firstKnownIndex,
-                        hasBeenBackedUp = true,
-                        isTrusted = true,
-                        forwardingCurve25519KeyChain = listOf(),
-                        pickled = inboundSession.pickle("")
-                    )
-                }
-            }
+            val outboundSession = GroupSession()
+            val inboundSession = InboundGroupSession(
+                sessionKey = outboundSession.sessionKey
+            )
+
+            StoredInboundMegolmSession(
+                senderKey = senderKey.value,
+                senderSigningKey = senderSigningKey.value,
+                sessionId = sessionId,
+                roomId = room,
+                firstKnownIndex = inboundSession.firstKnownIndex.toLong(),
+                hasBeenBackedUp = true,
+                isTrusted = true,
+                forwardingCurve25519KeyChain = listOf(),
+                pickled = inboundSession.pickle(),
+            )
         }
     }
 

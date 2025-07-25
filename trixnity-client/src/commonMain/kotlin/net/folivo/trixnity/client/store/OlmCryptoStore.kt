@@ -72,7 +72,7 @@ class OlmCryptoStore(
         ).also(statisticCollector::addCache)
 
     suspend fun getOlmAccount() = olmAccountCache.get(1).first()
-    suspend fun updateOlmAccount(updater: suspend (String?) -> String) = olmAccountCache.update(1) {
+    suspend fun updateOlmAccount(updater: suspend (String?) -> String?) = olmAccountCache.update(1) {
         updater(it)
     }
 

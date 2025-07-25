@@ -24,7 +24,7 @@ import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.utils.toByteArrayFlow
 import kotlin.test.Test
 
-class MessageBuilderTest : TrixnityBaseTest() {
+class MegolmPkEncryptionByteMessageBuilderTest : TrixnityBaseTest() {
 
     private val ownUserId = UserId("me", "server")
     private val encryptedRoom = RoomId("!encryptedRoom:server")

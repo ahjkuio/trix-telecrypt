@@ -1,5 +1,10 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.Curve25519PublicKey
+import net.folivo.trixnity.vodozemac.Curve25519SecretKey
+import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
+import net.folivo.trixnity.vodozemac.pkencryption.PkEncryption
+import net.folivo.trixnity.vodozemac.PickleKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.*
 import kotlinx.coroutines.*
@@ -10,14 +15,12 @@ import net.folivo.trixnity.client.store.AccountStore
 import net.folivo.trixnity.client.store.KeyStore
 import net.folivo.trixnity.client.store.OlmCryptoStore
 import net.folivo.trixnity.client.store.StoredSecret
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.client.utils.retryLoop
 import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.clientserverapi.model.keys.GetRoomKeysBackupVersionResponse
 import net.folivo.trixnity.clientserverapi.model.keys.SetRoomKeyBackupVersionRequest
-import net.folivo.trixnity.core.ErrorResponse
-import net.folivo.trixnity.core.EventHandler
-import net.folivo.trixnity.core.MatrixServerException
-import net.folivo.trixnity.core.UserInfo
+import net.folivo.trixnity.core.*
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.events.ClientEvent.GlobalAccountDataEvent
 import net.folivo.trixnity.core.model.events.m.MegolmBackupV1EventContent
@@ -30,8 +33,11 @@ import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
 import net.folivo.trixnity.crypto.sign.SignService
 import net.folivo.trixnity.crypto.sign.SignWith
 import net.folivo.trixnity.crypto.sign.signatures
-import net.folivo.trixnity.olm.*
 import net.folivo.trixnity.utils.retry
+import net.folivo.trixnity.vodozemac.megolm.ExportedSessionKey
+import net.folivo.trixnity.vodozemac.pkencryption.PkDecryption
+import net.folivo.trixnity.vodozemac.pkencryption.PkDecryption.Companion.invoke
+import net.folivo.trixnity.vodozemac.pkencryption.PkEncryptionMessage
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
@@ -55,7 +61,7 @@ interface KeyBackupService {
         key: ByteArray,
         keyId: String,
         masterSigningPrivateKey: String,
-        masterSigningPublicKey: String
+        masterSigningPublicKey: KeyValue.Ed25519KeyValue
     ): Result<Unit>
 }
 
@@ -140,7 +146,7 @@ class KeyBackupServiceImpl(
                     null
                 }
             } else {
-                log.warn { "unsupported key backup version" }
+                log.warn { "unsupported key backup version: $currentVersion" }
                 null
             }
         }
@@ -175,22 +181,17 @@ class KeyBackupServiceImpl(
                     log.debug { "try to find key backup for roomId=$roomId, sessionId=$sessionId, version=$version" }
                     val encryptedSessionData = api.key.getRoomKeys(version, roomId, sessionId).getOrThrow().sessionData
                     require(encryptedSessionData is EncryptedRoomKeyBackupV1SessionData)
-                    val privateKey = keyStore.getSecrets()[SecretType.M_MEGOLM_BACKUP_V1]?.decryptedPrivateKey
-                    val decryptedJson = freeAfter(OlmPkDecryption.create(privateKey)) {
-                        it.decrypt(
-                            with(encryptedSessionData) {
-                                OlmPkMessage(
-                                    cipherText = ciphertext,
-                                    mac = mac,
-                                    ephemeralKey = ephemeral
-                                )
-                            }
-                        )
-                    }
+                    val privateKey = Curve25519SecretKey(
+                        keyStore.getSecrets()[SecretType.M_MEGOLM_BACKUP_V1]!!.decryptedPrivateKey
+                    )
+                    val decryption = PkDecryption(privateKey)
+                    val decryptedJson = decryption.decrypt(
+                        PkEncryptionMessage.Text.of(encryptedSessionData)
+                    )
                     val data = api.json.decodeFromString<RoomKeyBackupV1SessionData>(decryptedJson)
                     val (firstKnownIndex, pickledSession) =
-                        freeAfter(OlmInboundGroupSession.import(data.sessionKey)) {
-                            it.firstKnownIndex to it.pickle(checkNotNull(accountStore.getAccount()?.olmPickleKey))
+                        InboundGroupSession.import(sessionKey = ExportedSessionKey.of(data.sessionKey)).use {
+                            it.firstKnownIndex to it.pickle(PickleKey(accountStore.getAccount()!!.olmPickleKey))
                         }
                     val senderSigningKey =
                         data.senderClaimedKeys.filterIsInstance<Key.Ed25519Key>().firstOrNull()
@@ -201,7 +202,7 @@ class KeyBackupServiceImpl(
                             senderKey = data.senderKey,
                             sessionId = sessionId,
                             roomId = roomId,
-                            firstKnownIndex = firstKnownIndex,
+                            firstKnownIndex = firstKnownIndex.toLong(),
                             isTrusted = false, // because it comes from backup
                             hasBeenBackedUp = true, // because it comes from backup
                             senderSigningKey = senderSigningKey.value,
@@ -221,7 +222,9 @@ class KeyBackupServiceImpl(
         privateKey: String,
     ): Boolean {
         val generatedPublicKey = try {
-            freeAfter(OlmPkDecryption.create(privateKey)) { it.publicKey }
+            Curve25519SecretKey(privateKey)
+                .use(Curve25519SecretKey::publicKey)
+                .use(Curve25519PublicKey::base64)
         } catch (error: Exception) {
             log.warn(error) { "could not generate public key from private backup key" }
             return false
@@ -253,36 +256,29 @@ class KeyBackupServiceImpl(
                                 notBackedUpInboundMegolmSessions.values.groupBy { it.roomId }
                                     .mapValues { roomEntries ->
                                         RoomKeyBackup(roomEntries.value.associate { session ->
-                                            val encryptedRoomKeyBackupV1SessionData =
-                                                freeAfter(OlmPkEncryption.create(version.authData.publicKey.value)) { pke ->
-                                                    val sessionKey = freeAfter(
-                                                        OlmInboundGroupSession.unpickle(
-                                                            checkNotNull(accountStore.getAccount()?.olmPickleKey),
-                                                            session.pickled
-                                                        )
-                                                    ) { it.export(it.firstKnownIndex) }
-                                                    pke.encrypt(
-                                                        api.json.encodeToString(
-                                                            RoomKeyBackupV1SessionData(
-                                                                session.senderKey,
-                                                                session.forwardingCurve25519KeyChain,
-                                                                Keys(Key.Ed25519Key(null, session.senderSigningKey)),
-                                                                sessionKey
-                                                            )
-                                                        )
-                                                    ).run {
-                                                        EncryptedRoomKeyBackupV1SessionData(
-                                                            ciphertext = cipherText,
-                                                            mac = mac,
-                                                            ephemeral = ephemeralKey
-                                                        )
-                                                    }
-                                                }
+                                            val inboundSession = InboundGroupSession.fromPickle(
+                                                session.pickled,
+                                                PickleKey(accountStore.getAccount()!!.olmPickleKey)
+                                            )
+                                            val sessionKey = inboundSession.exportAtFirstKnownIndex()
+
+                                            val sessionData = api.json.encodeToString(
+                                                RoomKeyBackupV1SessionData(
+                                                    session.senderKey,
+                                                    session.forwardingCurve25519KeyChain,
+                                                    Keys(Key.Ed25519Key(null, session.senderSigningKey)), ExportedSessionKeyValue.of(sessionKey),
+                                                )
+                                            )
+
+                                            val pke = PkEncryption(Curve25519PublicKey.of(version.authData.publicKey))
+
                                             session.sessionId to RoomKeyBackupData(
                                                 firstMessageIndex = session.firstKnownIndex,
                                                 forwardedCount = session.forwardingCurve25519KeyChain.size,
                                                 isVerified = session.isTrusted,
-                                                sessionData = encryptedRoomKeyBackupV1SessionData
+                                                sessionData = EncryptedRoomKeyBackupV1SessionData.of(
+                                                    pke.encrypt(sessionData)
+                                                )
                                             )
                                         })
                                     }
@@ -309,13 +305,15 @@ class KeyBackupServiceImpl(
         key: ByteArray,
         keyId: String,
         masterSigningPrivateKey: String,
-        masterSigningPublicKey: String,
+        masterSigningPublicKey: KeyValue.Ed25519KeyValue,
     ): Result<Unit> {
-        val (keyBackupPrivateKey, keyBackupPublicKey) = freeAfter(OlmPkDecryption.create(null)) { it.privateKey to it.publicKey }
+        val (keyBackupPrivateKey, keyBackupPublicKey) = Curve25519SecretKey().use {
+            it.base64 to it.publicKey
+        }
         return api.key.setRoomKeysVersion(
             SetRoomKeyBackupVersionRequest.V1(
                 authData = with(
-                    RoomKeyBackupAuthData.RoomKeyBackupV1AuthData(KeyValue.Curve25519KeyValue(keyBackupPublicKey))
+                    RoomKeyBackupAuthData.RoomKeyBackupV1AuthData(KeyValue.of(keyBackupPublicKey))
                 ) {
                     val ownDeviceSignature = signService.signatures(this)[ownUserId]
                         ?.firstOrNull()

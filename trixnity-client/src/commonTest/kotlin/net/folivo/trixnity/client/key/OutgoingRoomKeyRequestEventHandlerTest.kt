@@ -1,5 +1,8 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.megolm.ExportedSessionKey
+import net.folivo.trixnity.vodozemac.megolm.GroupSession
+import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.maps.shouldHaveSize
@@ -17,8 +20,10 @@ import net.folivo.trixnity.client.mocks.OlmDecrypterMock
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel
 import net.folivo.trixnity.client.store.StoredDeviceKeys
 import net.folivo.trixnity.client.store.StoredRoomKeyRequest
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.clientserverapi.client.SyncState
 import net.folivo.trixnity.clientserverapi.model.users.SendToDevice
+import net.folivo.trixnity.core.ExportedSessionKeyValue
 import net.folivo.trixnity.core.UserInfo
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.core.model.UserId
@@ -32,18 +37,18 @@ import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventConten
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
-import net.folivo.trixnity.olm.OlmInboundGroupSession
-import net.folivo.trixnity.olm.OlmOutboundGroupSession
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.test.utils.testClock
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
+import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import net.folivo.trixnity.vodozemac.PickleKey as PickleKey
+import net.folivo.trixnity.vodozemac.megolm.MegolmSessionConfig as MegolmSessionConfig
 
 class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
     private val alice = UserId("alice", "server")
@@ -55,7 +60,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
     private val senderSigningKey = Key.Ed25519Key(null, "senderSigning")
     private val forwardingSenderKey = Key.Curve25519Key(null, "forwardingSenderKey")
 
-    private val accountStore = getInMemoryAccountStore { updateAccount { it?.copy(olmPickleKey = "") } }
+    private val accountStore = getInMemoryAccountStore()
     private val olmCryptoStore = getInMemoryOlmStore()
     private val keyStore = getInMemoryKeyStore()
 
@@ -112,7 +117,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
                     hasBeenBackedUp = false,
                     isTrusted = false,
                     forwardingCurve25519KeyChain = listOf(forwardingSenderKey.value),
-                    pickled = pickleToInbound(forwardedRoomKeyEvent.sessionKey),
+                    pickled = pickleToInbound(forwardedRoomKeyEvent.exportedSession),
                 )
     }
 
@@ -150,7 +155,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
                     hasBeenBackedUp = false,
                     isTrusted = false,
                     forwardingCurve25519KeyChain = listOf(forwardingSenderKey.value),
-                    pickled = pickleToInbound(forwardedRoomKeyEvent.sessionKey),
+                    pickled = pickleToInbound(forwardedRoomKeyEvent.exportedSession),
                 )
 
         sendToDeviceEvents?.get(alice)?.get("OTHER_DEVICE") shouldBe RoomKeyRequestEventContent(
@@ -201,7 +206,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
             DecryptedOlmEventContainer(
                 encryptedEvent,
                 DecryptedOlmEvent(
-                    forwardedRoomKeyEvent().copy(sessionKey = "dino"),
+                    forwardedRoomKeyEvent().copy(exportedSession = ExportedSessionKeyValue("dino")),
                     alice, keysOf(aliceDevice2Key), alice, keysOf()
                 ),
             )
@@ -376,24 +381,26 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
         }
     }
 
-    private suspend fun sessionKeys(withIndexes: Int): List<String> =
-        freeAfter(OlmOutboundGroupSession.create()) { outboundSession ->
-            buildList {
-                freeAfter(OlmInboundGroupSession.create(outboundSession.sessionKey)) { inboundSession ->
-                    add(inboundSession.export(0))
-                    for (i in 1..withIndexes) {
-                        inboundSession.decrypt(
-                            outboundSession.encrypt("bla")
-                        )
-                        add(inboundSession.export(i.toLong()))
-                    }
-                }
+    private fun sessionKeys(withIndexes: Int): List<ExportedSessionKeyValue> {
+        val outboundSession = GroupSession()
+        val inboundSession = InboundGroupSession(sessionKey = outboundSession.sessionKey)
+
+        return buildList {
+            add(ExportedSessionKeyValue.of(inboundSession.exportAt(0)!!))
+
+            for (i in 1..withIndexes) {
+                inboundSession.decrypt(
+                    outboundSession.encrypt("bla")
+                )
+                add(ExportedSessionKeyValue.of(inboundSession.exportAt(i)!!))
             }
         }
+    }
 
-    private suspend fun sessionKey() = sessionKeys(0).first()
-    private suspend fun pickleToInbound(sessionKey: String) =
-        freeAfter(OlmInboundGroupSession.import(sessionKey)) { it.pickle("") }
+    private fun sessionKey() = sessionKeys(0).first()
+    private fun pickleToInbound(sessionKey: ExportedSessionKeyValue) =
+        InboundGroupSession.import(sessionKey = ExportedSessionKey.of(sessionKey))
+            .use(InboundGroupSession::pickle)
 
     private suspend fun TestScope.setRequest(receiverDeviceIds: Set<String>) {
         keyStore.addRoomKeyRequest(
@@ -424,12 +431,12 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
         }
     }
 
-    private suspend fun forwardedRoomKeyEvent() =
+    private fun forwardedRoomKeyEvent() =
         ForwardedRoomKeyEventContent(
             roomId = room,
             senderKey = senderKey.value,
             sessionId = sessionId,
-            sessionKey = sessionKey(),
+            exportedSession = sessionKey(),
             senderClaimedKey = senderSigningKey.value,
             forwardingKeyChain = listOf(),
             algorithm = EncryptionAlgorithm.Megolm,

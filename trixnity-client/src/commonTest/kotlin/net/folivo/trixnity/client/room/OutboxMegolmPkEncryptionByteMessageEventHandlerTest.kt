@@ -27,6 +27,7 @@ import net.folivo.trixnity.clientserverapi.model.rooms.SendEventResponse
 import net.folivo.trixnity.clientserverapi.model.rooms.SendMessageEvent
 import net.folivo.trixnity.core.ErrorResponse
 import net.folivo.trixnity.core.MatrixServerException
+import net.folivo.trixnity.core.MegolmMessageValue
 import net.folivo.trixnity.core.UserInfo
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.RoomId
@@ -50,7 +51,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
+class OutboxMegolmPkEncryptionByteMessageEventHandlerTest : TrixnityBaseTest() {
 
     init {
         testScope.testScheduler.advanceTimeBy(10.days)
@@ -182,7 +183,7 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         val megolmEventContent =
             MegolmEncryptedMessageEventContent(
-                "cipher",
+                MegolmMessageValue("cipher"),
                 Curve25519KeyValue("key"),
                 "device",
                 "session"
@@ -222,7 +223,7 @@ class OutboxMessageEventHandlerTest : TrixnityBaseTest() {
         roomOutboxMessageStore.update(message.roomId, message.transactionId) { message }
         val megolmEventContent =
             MegolmEncryptedMessageEventContent(
-                "cipher",
+                MegolmMessageValue("cipher"),
                 Curve25519KeyValue("key"),
                 "device",
                 "session"

@@ -1,5 +1,8 @@
 package net.folivo.trixnity.client.key
 
+import net.folivo.trixnity.vodozemac.Curve25519PublicKey
+import net.folivo.trixnity.vodozemac.olm.Account as OlmAccount
+import net.folivo.trixnity.vodozemac.PickleKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.utils.io.CancellationException
 import kotlinx.coroutines.*
@@ -19,7 +22,9 @@ import net.folivo.trixnity.core.model.events.ToDeviceEventContent
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Curve25519Key
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
+import net.folivo.trixnity.core.model.keys.KeyValue.Ed25519KeyValue
 import net.folivo.trixnity.crypto.SecretType
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.crypto.SecretType.M_CROSS_SIGNING_SELF_SIGNING
 import net.folivo.trixnity.crypto.core.AesHmacSha2EncryptedData
 import net.folivo.trixnity.crypto.core.decryptAesHmacSha2
@@ -31,12 +36,11 @@ import net.folivo.trixnity.crypto.sign.SignServiceStore
 import net.folivo.trixnity.crypto.sign.SignWith.DeviceKey
 import net.folivo.trixnity.crypto.sign.SignWith.KeyPair
 import net.folivo.trixnity.crypto.sign.sign
-import net.folivo.trixnity.olm.OlmAccount
-import net.folivo.trixnity.olm.OlmPkSigning
-import net.folivo.trixnity.olm.freeAfter
 import net.folivo.trixnity.utils.decodeUnpaddedBase64Bytes
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import net.folivo.trixnity.utils.encodeUnpaddedBase64
+import net.folivo.trixnity.vodozemac.Ed25519SecretKey
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.key.DehydratedDeviceService")
 
@@ -107,15 +111,16 @@ class DehydratedDeviceService(
                         ),
                         dehydratedDeviceKey, deviceData.algorithm
                     ).decodeToString()
-                    val userInfo = freeAfter(OlmAccount.unpickle("", olmAccountPickle)) { olmAccount ->
-                        val deviceId = olmAccount.identityKeys.curve25519
-                        UserInfo(
-                            userInfo.userId,
-                            deviceId,
-                            Ed25519Key(deviceId, olmAccount.identityKeys.ed25519),
-                            Curve25519Key(deviceId, olmAccount.identityKeys.curve25519)
-                        )
-                    }
+                    val olmAccount = OlmAccount.fromPickle(olmAccountPickle)
+                    val deviceId = olmAccount.curve25519Key.base64
+                    val identityKey = Key.of(deviceId, olmAccount.curve25519Key)
+                    val signingKey = Key.of(deviceId, olmAccount.ed25519Key)
+                    val userInfo = UserInfo(
+                        userInfo.userId,
+                        deviceId,
+                        signingKey,
+                        identityKey
+                    )
                     val dehydratedDeviceOlmStore = object : OlmStore by olmStore {
                         override suspend fun getOlmAccount(): String = olmAccountPickle
                         override suspend fun updateOlmAccount(updater: suspend (String) -> String) {
@@ -194,90 +199,88 @@ class DehydratedDeviceService(
 
     internal suspend fun tryDehydrateDevice(dehydratedDeviceKey: ByteArray) {
         try {
-            freeAfter(OlmAccount.create()) { olmAccount ->
-                val userId = userInfo.userId
-                val deviceId = olmAccount.identityKeys.curve25519
+            val olmAccount = OlmAccount()
+            val userId = userInfo.userId
+            val deviceId = olmAccount.curve25519Key.base64
 
-                log.debug { "create new dehydrated device $deviceId" }
+            log.debug { "create new dehydrated device $deviceId" }
 
-                val userInfo = UserInfo(
-                    userId,
-                    deviceId,
-                    Ed25519Key(deviceId, olmAccount.identityKeys.ed25519),
-                    Curve25519Key(deviceId, olmAccount.identityKeys.curve25519)
-                )
-                val dehydratedDeviceSignService = SignServiceImpl(
-                    userInfo = userInfo,
-                    json = json,
-                    store = object : SignServiceStore {
-                        override suspend fun getOlmAccount(): String = olmAccount.pickle("")
-                        override suspend fun getOlmPickleKey(): String = ""
-                    }
-                )
-                olmAccount.generateOneTimeKeys(olmAccount.maxNumberOfOneTimeKeys)
-                val oneTimeKeys = olmAccount.oneTimeKeys.curve25519.toCurve25519Keys(dehydratedDeviceSignService)
-                olmAccount.generateFallbackKey()
-                val fallbackKey =
-                    olmAccount.unpublishedFallbackKey.curve25519.toCurve25519Keys(dehydratedDeviceSignService, true)
-                olmAccount.markKeysAsPublished()
-
-                log.debug { "wait for M_CROSS_SIGNING_SELF_SIGNING private key" }
-                val selfSigningPrivateKey = withTimeoutOrNull(10.seconds) {
-                    keyStore.getSecretsFlow().map { it[M_CROSS_SIGNING_SELF_SIGNING] }.filterNotNull().first()
-                }?.decryptedPrivateKey
-                if (selfSigningPrivateKey == null) {
-                    log.warn { "could not find private key of $M_CROSS_SIGNING_SELF_SIGNING" }
-                    return
+            val userInfo = UserInfo(
+                userId,
+                deviceId,
+                Key.of(deviceId, olmAccount.ed25519Key),
+                Key.of(deviceId, olmAccount.curve25519Key)
+            )
+            val dehydratedDeviceSignService = SignServiceImpl(
+                userInfo = userInfo,
+                json = json,
+                store = object : SignServiceStore {
+                    override suspend fun getOlmAccount(): String = olmAccount.pickle()
+                    override suspend fun getOlmPickleKey(): String? = null
                 }
-                val selfSigningPublicKey =
-                    freeAfter(OlmPkSigning.create(selfSigningPrivateKey)) { it.publicKey }
+            )
+            olmAccount.generateOneTimeKeys(olmAccount.maxNumberOfOneTimeKeys)
+            val oneTimeKeys = olmAccount.oneTimeKeys.toCurve25519Keys(dehydratedDeviceSignService)
+            olmAccount.generateFallbackKey()
+            val fallbackKey =
+                olmAccount.fallbackKey?.let(::mapOf).toCurve25519Keys(dehydratedDeviceSignService, true)
+            olmAccount.markKeysAsPublished()
 
-                val deviceKeys = DeviceKeys(
-                    userId = userId,
-                    deviceId = deviceId,
-                    algorithms = setOf(EncryptionAlgorithm.Olm, EncryptionAlgorithm.Megolm),
-                    keys = keysOf(userInfo.signingPublicKey, userInfo.identityPublicKey),
-                    dehydrated = true,
-                ).let {
-                    dehydratedDeviceSignService.sign(it, DeviceKey) +
-                            dehydratedDeviceSignService.sign(it, KeyPair(selfSigningPrivateKey, selfSigningPublicKey))
-                                .signatures
-                }
+            log.debug { "wait for M_CROSS_SIGNING_SELF_SIGNING private key" }
+            val selfSigningPrivateKey = withTimeoutOrNull(10.seconds) {
+                keyStore.getSecretsFlow().map { it[M_CROSS_SIGNING_SELF_SIGNING] }.filterNotNull().first()
+            }?.decryptedPrivateKey
+            if (selfSigningPrivateKey == null) {
+                log.warn { "could not find private key of $M_CROSS_SIGNING_SELF_SIGNING" }
+                return
+            }
+            val selfSigningPublicKey = Ed25519SecretKey(selfSigningPrivateKey).publicKey.base64
 
-                log.debug { "upload device" }
-                api.device.setDehydratedDevice(
-                    deviceId = deviceId,
-                    deviceData = with(
-                        encryptAesHmacSha2(
-                            content = olmAccount.pickle("").encodeToByteArray(),
-                            key = dehydratedDeviceKey,
-                            name = DehydratedDeviceData.DehydrationV2Compatibility.ALGORITHM
-                        )
-                    ) {
-                        DehydratedDeviceData.DehydrationV2Compatibility(
-                            iv = iv,
-                            encryptedDevicePickle = ciphertext,
-                            mac = mac,
-                        )
-                    },
-                    deviceKeys = deviceKeys,
-                    oneTimeKeys = oneTimeKeys,
-                    fallbackKeys = fallbackKey,
-                    initialDeviceDisplayName = "dehydrated device",
-                ).getOrThrow()
+            val deviceKeys = DeviceKeys(
+                userId = userId,
+                deviceId = deviceId,
+                algorithms = setOf(EncryptionAlgorithm.Olm, EncryptionAlgorithm.Megolm),
+                keys = keysOf(userInfo.signingPublicKey, userInfo.identityPublicKey),
+                dehydrated = true,
+            ).let {
+                dehydratedDeviceSignService.sign(it, DeviceKey) +
+                        dehydratedDeviceSignService.sign(it, KeyPair(selfSigningPrivateKey, Ed25519KeyValue(selfSigningPublicKey)))
+                            .signatures
+            }
 
-                log.debug { "wait for dehydrated device keys to be marked as cross signed and verified" }
-                val verifiedResult = withTimeoutOrNull(10.seconds) {
-                    keyStore.getDeviceKey(userId, deviceId)
-                        .mapNotNull { it?.trustLevel }
-                        .first { it is CrossSigned && it.verified }
-                    Unit
-                }
-                if (verifiedResult == null) {
-                    log.warn { "dehydrated device keys were not marked as cross signed and verified" }
-                } else {
-                    log.debug { "dehydrated device keys successfully marked as cross signed and verified" }
-                }
+            log.debug { "upload device" }
+            api.device.setDehydratedDevice(
+                deviceId = deviceId,
+                deviceData = with(
+                    encryptAesHmacSha2(
+                        content = olmAccount.pickle().encodeToByteArray(),
+                        key = dehydratedDeviceKey,
+                        name = DehydratedDeviceData.DehydrationV2Compatibility.ALGORITHM
+                    )
+                ) {
+                    DehydratedDeviceData.DehydrationV2Compatibility(
+                        iv = iv,
+                        encryptedDevicePickle = ciphertext,
+                        mac = mac,
+                    )
+                },
+                deviceKeys = deviceKeys,
+                oneTimeKeys = oneTimeKeys,
+                fallbackKeys = fallbackKey,
+                initialDeviceDisplayName = "dehydrated device",
+            ).getOrThrow()
+
+            log.debug { "wait for dehydrated device keys to be marked as cross signed and verified" }
+            val verifiedResult = withTimeoutOrNull(10.seconds) {
+                keyStore.getDeviceKey(userId, deviceId)
+                    .mapNotNull { it?.trustLevel }
+                    .first { it is CrossSigned && it.verified }
+                Unit
+            }
+            if (verifiedResult == null) {
+                log.warn { "dehydrated device keys were not marked as cross signed and verified" }
+            } else {
+                log.debug { "dehydrated device keys successfully marked as cross signed and verified" }
             }
         } catch (exception: Exception) {
             if (exception is CancellationException) throw exception
@@ -285,12 +288,14 @@ class DehydratedDeviceService(
         }
     }
 
-    private suspend fun Map<String, String>.toCurve25519Keys(signService: SignService, fallback: Boolean? = null) =
-        Keys(this.map {
-            signService.signCurve25519Key(
-                keyId = it.key,
-                keyValue = it.value,
-                fallback = fallback
-            )
-        }.toSet()).ifEmpty { null }
+    private suspend fun Map<String, Curve25519PublicKey>?.toCurve25519Keys(signService: SignService, fallback: Boolean? = null) =
+        this?.takeIf { it.isNotEmpty() }?.let {
+            Keys(it.map {
+                signService.signCurve25519Key(
+                    keyId = it.key,
+                    keyValue = it.value.base64,
+                    fallback = fallback
+                )
+            }.toSet())
+        }
 }
