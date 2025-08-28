@@ -20,6 +20,10 @@ kotlin {
                 api(projects.trixnityClientserverapi.trixnityClientserverapiClient)
                 api(projects.trixnityCrypto)
 
+                implementation(projects.trixnityVodozemac)
+                implementation(projects.trixnityCryptoDriver.trixnityCryptoDriverLibvodozemac)
+                implementation(projects.trixnityCryptoDriver.trixnityCryptoDriverLibolm)
+
                 api(libs.koin.core)
 
                 implementation(libs.oshai.logging)

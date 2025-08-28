@@ -24,6 +24,8 @@ kotlin {
                 api(kotlin("test"))
                 api(libs.kotlinx.coroutines.test)
                 api(libs.kotest.assertions.core)
+
+                api(projects.trixnityTestUtils)
             }
         }
         jvmMain {

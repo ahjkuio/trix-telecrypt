@@ -1,13 +1,15 @@
 package net.folivo.trixnity.client.verification
 
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import net.folivo.trixnity.client.verification.ActiveVerificationState.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStartEventContent
+import net.folivo.trixnity.core.model.keys.KeyValue
 import net.folivo.trixnity.core.serialization.canonicalJsonString
-import net.folivo.trixnity.olm.OlmUtility
-import net.folivo.trixnity.olm.freeAfter
+import net.folivo.trixnity.crypto.core.sha256
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -30,14 +32,19 @@ fun isVerificationTimedOut(timestamp: Long, clock: Clock, state: ActiveVerificat
 }
 
 internal suspend fun createSasCommitment(
-    publicKey: String,
+    publicKey: KeyValue.Curve25519KeyValue,
     content: VerificationStartEventContent,
     json: Json
 ): String {
     val jsonObject = json.encodeToJsonElement(content)
     require(jsonObject is JsonObject)
     val canonicalJson = canonicalJsonString(jsonObject)
-    return freeAfter(OlmUtility.create()) { olmUtil ->
-        olmUtil.sha256(publicKey + canonicalJson)
-    }
+    val sha256Flow = flowOf(
+        (publicKey.value + canonicalJson).encodeToByteArray()
+    ).sha256()
+    sha256Flow.collect()
+
+    return sha256Flow
+        .hash
+        .value!!
 }

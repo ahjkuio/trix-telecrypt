@@ -2,6 +2,7 @@ package net.folivo.trixnity.client.store.repository.exposed
 
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import net.folivo.trixnity.client.store.repository.OutboundMegolmSessionRepository
 import net.folivo.trixnity.core.model.RoomId
 import net.folivo.trixnity.crypto.olm.StoredOutboundMegolmSession
@@ -20,6 +21,10 @@ internal class ExposedOutboundMegolmSessionRepository(private val json: Json) : 
             ?.let {
                 json.decodeFromString(it[ExposedOutboundMegolmSession.value])
             }
+    }
+
+    override suspend fun getAll(): List<StoredOutboundMegolmSession> = withExposedRead {
+        ExposedOutboundMegolmSession.selectAll().map { json.decodeFromString(it[ExposedOutboundMegolmSession.value]) }
     }
 
     override suspend fun save(key: RoomId, value: StoredOutboundMegolmSession): Unit = withExposedWrite {

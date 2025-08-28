@@ -7,7 +7,9 @@ import kotlinx.serialization.json.Json
 import net.folivo.trixnity.client.key.KeyTrustService
 import net.folivo.trixnity.client.key.getAllKeysFromUser
 import net.folivo.trixnity.client.store.KeyStore
+import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.client.verification.ActiveSasVerificationState.*
+import net.folivo.trixnity.core.MacValue
 import net.folivo.trixnity.core.model.UserId
 import net.folivo.trixnity.core.model.events.m.RelatesTo
 import net.folivo.trixnity.core.model.events.m.key.verification.*
@@ -17,7 +19,12 @@ import net.folivo.trixnity.core.model.events.m.key.verification.SasMessageAuthen
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationCancelEventContent.Code.*
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStartEventContent.SasStartEventContent
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
-import net.folivo.trixnity.olm.OlmSAS
+import net.folivo.trixnity.core.model.keys.KeyValue
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.sas.EstablishedSas
+import net.folivo.trixnity.crypto.driver.sas.Sas
+import net.folivo.trixnity.crypto.driver.useAll
+import net.folivo.trixnity.crypto.invoke
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.verification.ActiveSasVerificationMethod")
 
@@ -34,7 +41,8 @@ class ActiveSasVerificationMethod private constructor(
     private val keyStore: KeyStore,
     private val keyTrustService: KeyTrustService,
     private val json: Json,
-    private val olmSas: OlmSAS,
+    private val driver: CryptoDriver,
+    private val olmSas: Sas,
 ) : ActiveVerificationMethod() {
 
     private val actualTransactionId = relatesTo?.eventId?.full
@@ -46,7 +54,7 @@ class ActiveSasVerificationMethod private constructor(
             if (weStartedVerification) OwnSasStart(startEventContent)
             else TheirSasStart(
                 startEventContent,
-                olmSas,
+                KeyValue.of(olmSas.publicKey),
                 json,
                 relatesTo,
                 transactionId,
@@ -56,9 +64,10 @@ class ActiveSasVerificationMethod private constructor(
     val state = _state.asStateFlow()
 
     private var theirCommitment: String? = null
-    private var theirPublicKey: String? = null
+    private var theirPublicKey: KeyValue.Curve25519KeyValue? = null
     private var theirMac: SasMacEventContent? = null
     private var ourMac: SasMacEventContent? = null
+    private var establishedSas: EstablishedSas? = null
     private var messageAuthenticationCode: SasMessageAuthenticationCode? = null
 
     companion object {
@@ -86,6 +95,7 @@ class ActiveSasVerificationMethod private constructor(
             keyStore: KeyStore,
             keyTrustService: KeyTrustService,
             json: Json,
+            driver: CryptoDriver,
         ): ActiveSasVerificationMethod? {
             return when {
                 startEventContent.keyAgreementProtocols.none { it == Curve25519HkdfSha256 } -> {
@@ -125,7 +135,8 @@ class ActiveSasVerificationMethod private constructor(
                     keyStore,
                     keyTrustService,
                     json,
-                    OlmSAS.create()
+                    driver,
+                    driver.sasFactory(),
                 )
             }
         }
@@ -219,7 +230,13 @@ class ActiveSasVerificationMethod private constructor(
 
                 else -> {
                     theirCommitment = stepContent.commitment
-                    sendVerificationStep(SasKeyEventContent(olmSas.publicKey, relatesTo, transactionId))
+                    sendVerificationStep(
+                        SasKeyEventContent(
+                            KeyValue.of(olmSas.publicKey),
+                            relatesTo,
+                            transactionId
+                        )
+                    )
                 }
             }
         }
@@ -235,50 +252,51 @@ class ActiveSasVerificationMethod private constructor(
                 _state.value = WaitForKeys(isOurOwn)
                 if (currentState.isOurOwn != isOurOwn) {
                     if (!isOurOwn) {
-                        sendVerificationStep(SasKeyEventContent(olmSas.publicKey, relatesTo, transactionId))
+                        sendVerificationStep(
+                            SasKeyEventContent(
+                                KeyValue.of(olmSas.publicKey),
+                                relatesTo,
+                                transactionId
+                            )
+                        )
                     }
                 } else cancelUnexpectedMessage(currentState)
             }
-
             is WaitForKeys -> {
                 if (currentState.isOurOwn != isOurOwn) {
                     fun createComparison() {
-                        olmSas.setTheirPublicKey(
-                            theirPublicKey ?: throw IllegalArgumentException("their public key should never be null")
-                        )
-                        val ownInfo = "${ownUserId.full}|${ownDeviceId}|${olmSas.publicKey}|"
-                        val theirInfo = "${theirUserId.full}|${theirDeviceId}|${theirPublicKey}|"
+                        val theirPublicKey = requireNotNull(theirPublicKey) { "their public key should never be null" }
+
+                        val ownInfo =
+                            "${ownUserId.full}|${ownDeviceId}|${olmSas.publicKey.base64}|"
+                        val theirInfo = "${theirUserId.full}|${theirDeviceId}|${theirPublicKey.value}|"
                         val sasInfo = "MATRIX_KEY_VERIFICATION_SAS|" +
                                 (if (weStartedVerification) ownInfo + theirInfo else theirInfo + ownInfo) +
                                 actualTransactionId
                         log.trace { "generate short code from sas info: $sasInfo" }
-                        val shortCode = olmSas.generateShortCode(sasInfo, 6).map { it.toUByte() }
-                        val decimal = listOf(
-                            ((shortCode[0].toInt() shl 5) or (shortCode[1].toInt() shr 3)) + 1000,
-                            (((shortCode[1].toInt() and 0x7) shl 10) or (shortCode[2].toInt() shl 2) or (shortCode[3].toInt() shr 6)) + 1000,
-                            (((shortCode[3].toInt() and 0x3F) shl 7) or (shortCode[4].toInt() shr 1)) + 1000
-                        )
-                        val emojis = listOf(
-                            shortCode[0].toInt() shr 2,
-                            ((shortCode[0].toInt() and 0x3) shl 4) or (shortCode[1].toInt() shr 4),
-                            ((shortCode[1].toInt() and 0xF) shl 2) or (shortCode[2].toInt() shr 6),
-                            shortCode[2].toInt() and 0x3F,
-                            shortCode[3].toInt() shr 2,
-                            ((shortCode[3].toInt() and 0x3) shl 4) or (shortCode[4].toInt() shr 4),
-                            ((shortCode[4].toInt() and 0xF) shl 2) or (shortCode[5].toInt() shr 6),
-                        ).map {
-                            it to (numberToEmojiMapping[it]
-                                ?: throw IllegalStateException("Cannot find emoji for number $it."))
+
+                        val established = useAll(
+                            { olmSas },
+                            { driver.keyFactory.curve25519PublicKey(theirPublicKey) }
+                        ) { sas, theirPublicKey -> sas.diffieHellman(theirPublicKey) }
+
+                        establishedSas = established
+
+                        val (decimal, emojis) = established.generateBytes(sasInfo).use {
+                            it.decimals.asList to it.emojiIndices.asList
                         }
+                        val fullEmojis = emojis.asSequence().map {
+                            it to checkNotNull(numberToEmojiMapping[it]) { "Cannot find emoji for number $it." }
+                        }.toList()
                         _state.value = ComparisonByUser(
-                            decimal = decimal, emojis = emojis,
+                            decimal = decimal, emojis = fullEmojis,
                             ownUserId = ownUserId, ownDeviceId = ownDeviceId,
                             theirUserId = theirUserId, theirDeviceId = theirDeviceId,
                             messageAuthenticationCode = messageAuthenticationCode
                                 ?: throw IllegalArgumentException("should never be null at this step"),
                             relatesTo = relatesTo,
                             transactionId = transactionId,
-                            olmSas = olmSas,
+                            establishedSas = requireNotNull(establishedSas) { "should never be null at this step" },
                             keyStore = keyStore,
                             send = sendVerificationStep
                         ).also { log.debug { "created comparison: $it" } }
@@ -289,14 +307,16 @@ class ActiveSasVerificationMethod private constructor(
                         ) {
                             theirPublicKey = stepContent.key
                             createComparison()
-                        } else sendVerificationStep(
-                            VerificationCancelEventContent(
-                                MismatchedCommitment,
-                                "mismatched commitment",
-                                relatesTo,
-                                transactionId
+                        } else {
+                            sendVerificationStep(
+                                VerificationCancelEventContent(
+                                    MismatchedCommitment,
+                                    "mismatched commitment",
+                                    relatesTo,
+                                    transactionId
+                                )
                             )
-                        )
+                        }
                     } else createComparison()
 
                 } else cancelUnexpectedMessage(currentState)
@@ -321,12 +341,16 @@ class ActiveSasVerificationMethod private constructor(
             when (messageAuthenticationCode) {
                 HkdfHmacSha256 -> {
                     log.trace { "checkHkdfHmacSha256Mac with old (wrong) base64" }
-                        checkHkdfHmacSha256Mac(theirMac, olmSas::calculateMac)
+                    checkHkdfHmacSha256Mac(theirMac) { input, info ->
+                        establishedSas!!.calculateMacInvalidBase64(input, info).let(::MacValue)
+                    }
                 }
 
                 HkdfHmacSha256V2 -> {
                     log.trace { "checkHkdfHmacSha256Mac with fixed base64" }
-                        checkHkdfHmacSha256Mac(theirMac, olmSas::calculateMacFixedBase64)
+                    checkHkdfHmacSha256Mac(theirMac) { input, info ->
+                        establishedSas!!.calculateMac(input, info).use(MacValue::of)
+                    }
                 }
 
                 else -> {
@@ -346,7 +370,7 @@ class ActiveSasVerificationMethod private constructor(
         }
     }
 
-    private suspend fun checkHkdfHmacSha256Mac(theirMac: SasMacEventContent, calculateMac: (String, String) -> String) {
+    private suspend fun checkHkdfHmacSha256Mac(theirMac: SasMacEventContent, calculateMac: (String, String) -> MacValue) {
         val baseInfo = "MATRIX_KEY_VERIFICATION_MAC" +
                 theirUserId.full + theirDeviceId +
                 ownUserId.full + ownDeviceId +
@@ -365,7 +389,7 @@ class ActiveSasVerificationMethod private constructor(
                     log.trace { "create key mac from input ${keyToMac.value} and info ${baseInfo + keyToMac.fullId}" }
                     val calculatedMac =
                         calculateMac(keyToMac.value.value, baseInfo + keyToMac.fullId)
-                    (calculatedMac == theirMac.mac.find { it.fullId == keyToMac.fullId }?.value?.value).also {
+                    (calculatedMac.value == theirMac.mac.find { it.fullId == keyToMac.fullId }?.value?.value).also {
                         if (!it) log.warn { "macs from them (${keyToMac}) did not match our calculated ($calculatedMac)" }
                     }
                 }.contains(false)
@@ -386,7 +410,8 @@ class ActiveSasVerificationMethod private constructor(
     }
 
     private fun onDoneOrCancel() {
-        olmSas.free()
+        olmSas.close()
+        establishedSas?.close()
     }
 
 }

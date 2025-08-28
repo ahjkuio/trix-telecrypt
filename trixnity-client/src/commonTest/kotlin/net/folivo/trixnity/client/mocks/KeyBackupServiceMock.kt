@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.update
 import net.folivo.trixnity.client.key.KeyBackupService
 import net.folivo.trixnity.clientserverapi.model.keys.GetRoomKeysBackupVersionResponse
 import net.folivo.trixnity.core.model.RoomId
+import net.folivo.trixnity.core.model.keys.KeyValue
 
 class KeyBackupServiceMock : KeyBackupService {
     override val version: MutableStateFlow<GetRoomKeysBackupVersionResponse.V1?> = MutableStateFlow(null)
@@ -28,7 +29,7 @@ class KeyBackupServiceMock : KeyBackupService {
         key: ByteArray,
         keyId: String,
         masterSigningPrivateKey: String,
-        masterSigningPublicKey: String
+        masterSigningPublicKey: KeyValue.Ed25519KeyValue
     ): Result<Unit> {
         bootstrapRoomKeyBackupCalled.value = true
         return returnBootstrapRoomKeyBackup

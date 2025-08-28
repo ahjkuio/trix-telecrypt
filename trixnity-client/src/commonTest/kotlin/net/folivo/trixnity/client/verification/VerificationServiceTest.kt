@@ -56,9 +56,12 @@ import net.folivo.trixnity.core.model.events.m.secretstorage.SecretKeyEventConte
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Curve25519Key
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.CryptoDriverException
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService
-import net.folivo.trixnity.olm.OlmLibraryException
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.test.utils.testClock
@@ -71,8 +74,11 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
+class LibVodozemacVerificationServiceTest : VerificationServiceTest(LibVodozemacCryptoDriver)
+class LibOlmVerificationServiceTest : VerificationServiceTest(LibOlmCryptoDriver)
+
 @OptIn(ExperimentalCoroutinesApi::class)
-class VerificationServiceTest : TrixnityBaseTest() {
+abstract class VerificationServiceTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     init {
         testScope.testScheduler.advanceTimeBy(10.days)
@@ -117,6 +123,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
         keySecretService = keySecretServiceMock,
         currentSyncState = CurrentSyncState(currentSyncState),
         clock = testScope.testClock,
+        driver = driver,
     ).apply {
         startInCoroutineScope(testScope.backgroundScope)
     }
@@ -387,7 +394,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
             }
         }
         olmEncryptionServiceMock.returnEncryptOlm =
-            Result.failure(OlmEncryptionService.EncryptOlmError.OlmLibraryError(OlmLibraryException("dino")))
+            Result.failure(OlmEncryptionService.EncryptOlmError.OlmLibraryError(CryptoDriverException(Exception("dino"))))
         val createdVerification = cut.createDeviceVerificationRequest(bobUserId, setOf(bobDeviceId)).getOrThrow()
         val activeDeviceVerification = cut.activeDeviceVerification.filterNotNull().first()
         createdVerification shouldBe activeDeviceVerification
@@ -445,7 +452,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                         id = EventId("0"),
                         sender = bobUserId,
                         roomId = roomId,
-                        Clock.System.now().toEpochMilliseconds(),
+                        originTimestamp = testClock.now().toEpochMilliseconds(),
                         stateKey = bobUserId.full
                     )
                 )
@@ -484,7 +491,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             id = EventId("0"),
                             sender = bobUserId,
                             roomId = abandonedRoom,
-                            Clock.System.now().toEpochMilliseconds(),
+                            originTimestamp = testClock.now().toEpochMilliseconds(),
                             stateKey = bobUserId.full
                         )
                     )
@@ -499,7 +506,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             id = EventId("0"),
                             sender = bobUserId,
                             roomId = roomId,
-                            Clock.System.now().toEpochMilliseconds(),
+                            originTimestamp = testClock.now().toEpochMilliseconds(),
                             stateKey = bobUserId.full
                         )
                     )
@@ -515,7 +522,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             roomId = roomId,
                             content = message,
                             eventId = EventId("bla"),
-                            createdAt = Clock.System.now(),
+                            createdAt = testClock.now(),
                         )
                     )
                 )
@@ -537,7 +544,7 @@ class VerificationServiceTest : TrixnityBaseTest() {
                             id = EventId("0"),
                             sender = bobUserId,
                             roomId = roomId,
-                            Clock.System.now().toEpochMilliseconds(),
+                            originTimestamp = testClock.now().toEpochMilliseconds(),
                             stateKey = bobUserId.full
                         )
                     )

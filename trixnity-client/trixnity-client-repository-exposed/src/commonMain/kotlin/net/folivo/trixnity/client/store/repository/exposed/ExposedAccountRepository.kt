@@ -23,14 +23,14 @@ internal object ExposedAccount : LongIdTable("account") {
     val displayName = text("display_name").nullable()
     val avatarUrl = text("avatar_url").nullable()
     val isLocked = bool("is_locked").nullable()
+    val version = integer("version").nullable()
 }
 
 internal class ExposedAccountRepository : AccountRepository {
     override suspend fun get(key: Long): Account? = withExposedRead {
         ExposedAccount.selectAll().where { ExposedAccount.id eq key }.firstOrNull()?.let {
             Account(
-                olmPickleKey = it[ExposedAccount.olmPickleKey]
-                    ?: throw IllegalStateException("olmPickleKey not found"),
+                olmPickleKey = it[ExposedAccount.olmPickleKey],
                 baseUrl = it[ExposedAccount.baseUrl] ?: throw IllegalStateException("baseUrl not found"),
                 userId = it[ExposedAccount.userId]?.let { it1 -> UserId(it1) }
                     ?: throw IllegalStateException("userId not found"),
@@ -43,6 +43,7 @@ internal class ExposedAccountRepository : AccountRepository {
                 displayName = it[ExposedAccount.displayName],
                 avatarUrl = it[ExposedAccount.avatarUrl],
                 isLocked = it[ExposedAccount.isLocked] ?: false,
+                version = Account.Version.entries[it[ExposedAccount.version] ?: 0]
             )
         }
     }
@@ -62,6 +63,7 @@ internal class ExposedAccountRepository : AccountRepository {
             it[displayName] = value.displayName
             it[avatarUrl] = value.avatarUrl
             it[isLocked] = value.isLocked
+            it[version] = value.version.ordinal
         }
     }
 

@@ -5,6 +5,16 @@ include("trixnity-core")
 include("trixnity-crypto-core")
 include("trixnity-crypto")
 include("trixnity-olm")
+include(
+    "trixnity-vodozemac",
+    "trixnity-vodozemac:trixnity-vodozemac-binaries"
+)
+include(
+    "trixnity-crypto-driver",
+    "trixnity-crypto-driver:driver-test",
+    "trixnity-crypto-driver:trixnity-crypto-driver-libolm",
+    "trixnity-crypto-driver:trixnity-crypto-driver-libvodozemac"
+)
 include("trixnity-api-client")
 include("trixnity-api-server")
 include(
