@@ -1,6 +1,5 @@
 package net.folivo.trixnity.client.verification
 
-import net.folivo.trixnity.vodozemac.VodozemacException
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +28,10 @@ import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventConten
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.keys.keysOf
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.CryptoDriverException
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService.EncryptOlmError
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
@@ -40,8 +43,11 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+class LibVodozemacActiveDeviceVerificationTest : ActiveDeviceVerificationTest(LibVodozemacCryptoDriver)
+class LibOlmActiveDeviceVerificationTest : ActiveDeviceVerificationTest(LibOlmCryptoDriver)
+
 @OptIn(ExperimentalCoroutinesApi::class)
-class ActiveDeviceVerificationTest : TrixnityBaseTest() {
+abstract class ActiveDeviceVerificationTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"
@@ -109,6 +115,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             keyTrust = KeyTrustServiceMock(),
             keyStore = keyStore,
             clock = testClock,
+            driver = driver,
         )
         cut.startLifecycle(this)
         cut.cancel()
@@ -185,7 +192,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             }
         }
         olmEncryptionServiceMock.returnEncryptOlm =
-            Result.failure(EncryptOlmError.OlmLibraryError(VodozemacException(message = "hu")))
+            Result.failure(EncryptOlmError.OlmLibraryError(CryptoDriverException(Exception("hu"))))
         val cut = createCut()
         cut.startLifecycle(this)
         cut.cancel()
@@ -256,7 +263,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             }
         }
         olmEncryptionServiceMock.returnEncryptOlm =
-            Result.failure(EncryptOlmError.OlmLibraryError(VodozemacException(message = "hu")))
+            Result.failure(EncryptOlmError.OlmLibraryError(CryptoDriverException(Exception("hu"))))
         val cut = ActiveDeviceVerificationImpl(
             request = VerificationRequestToDeviceEventContent(
                 aliceDevice,
@@ -277,6 +284,7 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             keyTrust = KeyTrustServiceMock(),
             keyStore = keyStore,
             clock = testClock,
+            driver = driver,
         )
         cut.startLifecycle(this)
         api.sync.startOnce().getOrThrow()
@@ -320,5 +328,6 @@ class ActiveDeviceVerificationTest : TrixnityBaseTest() {
             keyTrust = KeyTrustServiceMock(),
             keyStore = keyStore,
             clock = testClock,
+            driver = driver,
         )
 }

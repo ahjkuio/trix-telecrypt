@@ -1,13 +1,5 @@
 package net.folivo.trixnity.crypto.olm
 
-import net.folivo.trixnity.vodozemac.Curve25519PublicKey
-import net.folivo.trixnity.vodozemac.VodozemacException
-import net.folivo.trixnity.vodozemac.megolm.GroupSession
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
-import net.folivo.trixnity.vodozemac.megolm.MegolmMessage
-import net.folivo.trixnity.vodozemac.megolm.SessionKey
-import net.folivo.trixnity.vodozemac.olm.Account
-import net.folivo.trixnity.vodozemac.olm.OlmMessage
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -49,6 +41,14 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Curve25519Key
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.CryptoDriverException
+import net.folivo.trixnity.crypto.driver.keys.Curve25519PublicKey
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
+import net.folivo.trixnity.crypto.driver.olm.Account
+import net.folivo.trixnity.crypto.driver.olm.Message
+import net.folivo.trixnity.crypto.invoke
 import net.folivo.trixnity.crypto.key.DeviceTrustLevel
 import net.folivo.trixnity.crypto.mocks.OlmEncryptionServiceRequestHandlerMock
 import net.folivo.trixnity.crypto.mocks.OlmStoreMock
@@ -61,20 +61,29 @@ import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.test.utils.testClock
 import kotlin.test.Test
 import kotlin.test.assertNotNull
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant.Companion.fromEpochMilliseconds
 
-class OlmEncryptionServiceTest : TrixnityBaseTest() {
+class LibOlmOlmEncryptionServiceTest : OlmEncryptionServiceTest(LibOlmCryptoDriver)
+class LibVodozemacOlmEncryptionServiceTest : OlmEncryptionServiceTest(LibVodozemacCryptoDriver)
+
+abstract class OlmEncryptionServiceTest(driver: CryptoDriver) : TrixnityBaseTest() {
+    
+    private val account = driver.olmFactory.account
+    private val message = driver.olmFactory.message
+    private val groupSession = driver.megolmFactory.groupSession
+    private val inboundGroupSession = driver.megolmFactory.inboundGroupSession
+    private val sessionKey = driver.megolmFactory.sessionKey
+    private val megolmMessage = driver.megolmFactory.messageFactory
 
     private val json = createMatrixEventJson()
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
     private val aliceDeviceId = "ALICEDEVICE"
     private val bobDeviceId = "BOBDEVICE"
-    private val aliceAccount = Account()
-    private val bobAccount = Account()
+    private val aliceAccount = account()
+    private val bobAccount = account()
 
     private val aliceCurveKey = Curve25519Key(aliceDeviceId, aliceAccount.curve25519Key.base64)
     private val aliceEdKey = Ed25519Key(aliceDeviceId, aliceAccount.ed25519Key.base64)
@@ -152,6 +161,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
         olmEncryptionServiceRequestHandlerMock,
         mockSignService,
         testScope.testClock,
+        driver,
     )
 
     private fun Account.getOneTimeKey(store: Boolean = false): Curve25519PublicKey {
@@ -188,7 +198,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
         val (plaintext, _) = bobAccount.createInboundSession(
             theirIdentityKey = aliceAccount.curve25519Key,
-            preKeyMessage = OlmMessage.PreKey.Text.of(encryptedCipherText.body)
+            preKeyMessage = message.preKey(encryptedCipherText.body)
         )
 
         json.decodeFromString(
@@ -264,7 +274,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
         val (_, aliceSession) = aliceAccount.createInboundSession(
             theirIdentityKey = bobAccount.curve25519Key,
-            preKeyMessage = bobSession.encrypt("first message") as OlmMessage.PreKey.Text,
+            preKeyMessage = bobSession.encrypt("first message") as Message.PreKey,
         )
 
         val storedOlmSession = StoredOlmSession(
@@ -286,7 +296,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
         json.decodeFromString(
             decryptedOlmEventSerializer,
-            bobSession.decrypt(OlmMessage.Text.of(encryptedCipherText))
+            bobSession.decrypt(message(encryptedCipherText))
         ) shouldBe sendDecryptedOlmEvent
 
         olmStoreMock.olmSessions[bobCurveKey.value]?.firstOrNull().shouldNotBeNull() shouldNotBe storedOlmSession
@@ -315,15 +325,15 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
         olmStoreMock.olmSessions[bobCurveKey.value].shouldNotBeNull() shouldHaveSize 1
 
-        val account = Account.fromPickle(
+        val account = account.fromPickle(
             pickle = olmStoreMock.olmAccount.value.shouldNotBeNull(),
         )
 
         // we check, that the one time key cannot be used twice
-        shouldThrow<VodozemacException> {
+        shouldThrow<CryptoDriverException> {
             account.createInboundSession(
                 theirIdentityKey = bobAccount.curve25519Key,
-                preKeyMessage = encryptedMessage as OlmMessage.PreKey.Text,
+                preKeyMessage = encryptedMessage as Message.PreKey,
             )
         }
     }
@@ -375,7 +385,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
                 json.encodeToString(decryptedOlmEventSerializer, receiveDecryptedOlmEvent))
 
             val existingSessions = (0..4).map { pseudoSessionId ->
-                val dummyAccount = Account()
+                val dummyAccount = account()
 
                 val aliceSession = aliceAccount.createOutboundSession(
                     identityKey = dummyAccount.curve25519Key,
@@ -432,7 +442,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
         assertNotNull(ciphertext)
 
         val (plaintext, _) = bobAccount.createInboundSession(
-            preKeyMessage = OlmMessage.PreKey.Text.of(ciphertext)
+            preKeyMessage = message.preKey(ciphertext)
         )
 
         json.decodeFromString(
@@ -448,7 +458,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
             oneTimeKey = bobAccount.getOneTimeKey()
         )
 
-        val firstMessage = aliceSession.encrypt("first message") as OlmMessage.PreKey.Text
+        val firstMessage = aliceSession.encrypt("first message") as Message.PreKey
 
         val (_, bobSession) = bobAccount.createInboundSession(
             preKeyMessage = firstMessage
@@ -495,7 +505,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
             oneTimeKey = bobAccount.getOneTimeKey()
         )
 
-        val firstMessage = aliceSession1.encrypt("first message") as OlmMessage.PreKey.Text
+        val firstMessage = aliceSession1.encrypt("first message") as Message.PreKey
 
         val (_, bobSession) = bobAccount.createInboundSession(
             preKeyMessage = firstMessage
@@ -642,7 +652,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
             identityKey = bobAccount.curve25519Key,
             oneTimeKey = bobAccount.getOneTimeKey()
         )
-        val firstMessage = aliceSession.encrypt("first message") as OlmMessage.PreKey.Text
+        val firstMessage = aliceSession.encrypt("first message") as Message.PreKey
 
         val storedOlmSession = StoredOlmSession(
             bobCurveKey.value,
@@ -708,7 +718,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
             room shouldBe room
         }
 
-        val outboundSession = GroupSession.fromPickle(storedOutboundSession.pickled)
+        val outboundSession = groupSession.fromPickle(storedOutboundSession.pickled)
 
         assertSoftly(result) {
             this.senderKey shouldBe aliceCurveKey.value
@@ -725,7 +735,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
         assertNotNull(ciphertext)
 
         val (plaintext, _) = bobAccount.createInboundSession(
-            preKeyMessage = OlmMessage.PreKey.Text.of(ciphertext)
+            preKeyMessage = message.preKey(ciphertext)
         )
 
         assertSoftly(
@@ -737,8 +747,8 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
             require(this is RoomKeyEventContent)
             room shouldBe room
             sessionId shouldBe outboundSession.sessionId
-            val receivedInboundSession = InboundGroupSession(
-                sessionKey = SessionKey.of(sessionKey)
+            val receivedInboundSession = inboundGroupSession(
+                sessionKey = sessionKey(sessionKey)
             )
             receivedInboundSession.sessionId shouldBe outboundSession.sessionId
             receivedInboundSession.firstKnownIndex shouldBe outboundSession.messageIndex - 1
@@ -753,11 +763,11 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
             room shouldBe room
         }
 
-        val inboundSession = InboundGroupSession.fromPickle(storedInboundSession.pickled)
+        val inboundSession = inboundGroupSession.fromPickle(storedInboundSession.pickled)
 
         json.decodeFromString(
             decryptedMegolmEventSerializer,
-            inboundSession.decrypt(MegolmMessage.Text.of(result.ciphertext)).plaintext.value
+            inboundSession.decrypt(megolmMessage(result.ciphertext)).plaintext
         ) shouldBe decryptedMegolmEvent
     }
 
@@ -807,7 +817,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
         }
 
     suspend fun createExistingOutboundSession() {
-        val outboundSession = GroupSession()
+        val outboundSession = groupSession()
         repeat(23) { outboundSession.encrypt("bla") }
 
         olmStoreMock.outboundMegolmSession[room] =
@@ -818,7 +828,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
                 pickled = outboundSession.pickle()
             )
 
-        val inboundSession = InboundGroupSession(
+        val inboundSession = inboundGroupSession(
             sessionKey = outboundSession.sessionKey
         )
 
@@ -865,8 +875,8 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `decryptMegolm - decrypt megolm event 1`() = runTest {
-        val outboundSession = GroupSession()
-        val inboundSession = InboundGroupSession(
+        val outboundSession = groupSession()
+        val inboundSession = inboundGroupSession(
             sessionKey = outboundSession.sessionKey
         )
         olmStoreMock.inboundMegolmSession[outboundSession.sessionId to room] = StoredInboundMegolmSession(
@@ -907,11 +917,11 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `decryptMegolm - decrypt megolm event 2`() = runTest {
-        val outboundSession = GroupSession()
+        val outboundSession = groupSession()
         val ciphertext = // encrypted before session saved
             outboundSession.encrypt(json.encodeToString(decryptedMegolmEventSerializer, decryptedMegolmEvent))
 
-        val inboundSession = InboundGroupSession(
+        val inboundSession = inboundGroupSession(
             sessionKey = outboundSession.sessionKey
         )
         olmStoreMock.inboundMegolmSession[outboundSession.sessionId to room] = StoredInboundMegolmSession(
@@ -944,7 +954,7 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `decryptMegolm - fail when no keys were send to us`() = runTest {
-        val session = GroupSession()
+        val session = groupSession()
         val ciphertext =
             session.encrypt(json.encodeToString(decryptedMegolmEventSerializer, decryptedMegolmEvent))
         cut.decryptMegolm(
@@ -965,8 +975,8 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `decryptMegolm - handle manipulated roomId in megolmEvent`() = runTest {
-        val outboundSession = GroupSession()
-        val inboundSession = InboundGroupSession(
+        val outboundSession = groupSession()
+        val inboundSession = inboundGroupSession(
             sessionKey = outboundSession.sessionKey
         )
         olmStoreMock.inboundMegolmSession[outboundSession.sessionId to room] = StoredInboundMegolmSession(
@@ -1004,8 +1014,8 @@ class OlmEncryptionServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `decryptMegolm - handle manipulated message index`() = runTest {
-        val outboundSession = GroupSession()
-        val inboundSession = InboundGroupSession(
+        val outboundSession = groupSession()
+        val inboundSession = inboundGroupSession(
             sessionKey = outboundSession.sessionKey
         )
         olmStoreMock.inboundMegolmSession[outboundSession.sessionId to room] = StoredInboundMegolmSession(

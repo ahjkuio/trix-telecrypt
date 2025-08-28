@@ -27,6 +27,9 @@ import net.folivo.trixnity.core.model.events.m.room.MemberEventContent
 import net.folivo.trixnity.core.model.events.m.room.Membership.JOIN
 import net.folivo.trixnity.core.serialization.createDefaultEventContentSerializerMappings
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
@@ -38,12 +41,21 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
-import net.folivo.trixnity.vodozemac.olm.Account as OlmAccount
+import net.folivo.trixnity.crypto.driver.olm.Account as OlmAccount
 
-class MatrixClientTest : TrixnityBaseTest() {
+class LibVodozemacMatrixClientTest : MatrixClientTest(LibVodozemacCryptoDriver)
+class LibOlmMatrixClientTest : MatrixClientTest(LibOlmCryptoDriver)
+
+abstract class MatrixClientTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val json = createMatrixEventJson()
     private val mappings = createDefaultEventContentSerializerMappings()
+
+    private fun MatrixClientConfiguration.default() {
+        modulesFactories += listOf({
+            module { single<CryptoDriver> { driver } }
+        })
+    }
 
     private val serverResponse = Sync.Response(
         nextBatch = "nextBatch",
@@ -60,7 +72,7 @@ class MatrixClientTest : TrixnityBaseTest() {
     )
     private val userId = UserId("user", "localhost")
 
-    private val accountPickle = OlmAccount().use(OlmAccount::pickle)
+    private val accountPickle = driver.olmFactory.account().use(OlmAccount::pickle)
 
     @Test
     fun `MatrixClientImpl displayName » get the display name and avatar URL from the profile API when initially logging in`() =
@@ -82,6 +94,7 @@ class MatrixClientTest : TrixnityBaseTest() {
                 mediaStoreModule = createInMemoryMediaStoreModule(),
                 coroutineContext = backgroundScope.coroutineContext,
                 configuration = {
+                    default()
                     httpClientEngine = scopedMockEngine(false) {
                         addHandler { request ->
                             when (request.url.fullPath) {
@@ -221,6 +234,7 @@ class MatrixClientTest : TrixnityBaseTest() {
                 mediaStoreModule = createInMemoryMediaStoreModule(),
                 coroutineContext = backgroundScope.coroutineContext,
                 configuration = {
+                    default()
                     httpClientEngine = backgroundScope.scopedMockEngine(false) {
                         addHandler { request ->
                             val path = request.url.fullPath
@@ -403,6 +417,7 @@ class MatrixClientTest : TrixnityBaseTest() {
             mediaStoreModule = createInMemoryMediaStoreModule(),
             coroutineContext = backgroundScope.coroutineContext,
             configuration = {
+                default()
                 httpClientEngine = scopedMockEngineWithEndpoints(json, mappings) {
                     matrixJsonEndpoint(Logout()) {
                         logoutCalled = true
@@ -431,6 +446,7 @@ class MatrixClientTest : TrixnityBaseTest() {
             mediaStoreModule = createInMemoryMediaStoreModule(),
             coroutineContext = backgroundScope.coroutineContext,
             configuration = {
+                default()
                 httpClientEngine = scopedMockEngineWithEndpoints(json, mappings) {
                     matrixJsonEndpoint(Logout()) {
                         logoutCalled = true
@@ -481,6 +497,7 @@ class MatrixClientTest : TrixnityBaseTest() {
             mediaStoreModule = createInMemoryMediaStoreModule(),
             coroutineContext = backgroundScope.coroutineContext,
             configuration = {
+                default()
                 httpClientEngine = backgroundScope.scopedMockEngine(false) {
                     addHandler { request ->
                         val path = request.url.fullPath

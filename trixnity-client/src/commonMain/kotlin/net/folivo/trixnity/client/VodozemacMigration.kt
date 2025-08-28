@@ -3,6 +3,8 @@ package net.folivo.trixnity.client
 import io.github.oshai.kotlinlogging.KotlinLogging
 import net.folivo.trixnity.client.store.Account
 import net.folivo.trixnity.client.store.repository.*
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.vodozemac.PickleKey
 import net.folivo.trixnity.vodozemac.megolm.GroupSession
 import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
@@ -13,6 +15,8 @@ import org.koin.core.KoinApplication
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.VodozemacMigration")
 
 suspend fun KoinApplication.applyVodozemacMigrations() {
+    if (koin.getOrNull<CryptoDriver>() !is LibVodozemacCryptoDriver) return
+
     val transactionManager = koin.get<RepositoryTransactionManager>()
     val accountRepository = koin.get<AccountRepository>()
     val olmAccountRepository = koin.get<OlmAccountRepository>()

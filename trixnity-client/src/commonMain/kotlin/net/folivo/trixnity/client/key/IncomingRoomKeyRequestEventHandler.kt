@@ -1,7 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
-import net.folivo.trixnity.vodozemac.PickleKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +18,8 @@ import net.folivo.trixnity.core.model.events.m.ForwardedRoomKeyEventContent
 import net.folivo.trixnity.core.model.events.m.KeyRequestAction
 import net.folivo.trixnity.core.model.events.m.RoomKeyRequestEventContent
 import net.folivo.trixnity.core.model.keys.EncryptionAlgorithm
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.megolm.InboundGroupSession
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmDecrypter
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService
@@ -34,6 +34,7 @@ class IncomingRoomKeyRequestEventHandler(
     private val accountStore: AccountStore,
     private val keyStore: KeyStore,
     private val olmStore: OlmCryptoStore,
+    private val driver: CryptoDriver,
 ) : EventHandler {
     private val ownUserId = userInfo.userId
 
@@ -76,17 +77,18 @@ class IncomingRoomKeyRequestEventHandler(
                 if (foundInboundMegolmSession != null) {
                     log.info { "send incoming room key request answer (${request.requestId}) to device $requestingDeviceId" }
                     val account = checkNotNull(accountStore.getAccount()) { "No account found" }
-                    val session = InboundGroupSession.fromPickle(
+                    val session = driver.megolmFactory.inboundGroupSession.fromPickle(
                         foundInboundMegolmSession.pickled,
-                        PickleKey(account.olmPickleKey)
+                        driver.keyFactory.pickleKey(account.olmPickleKey)
                     )
+                        .use(InboundGroupSession::exportAtFirstKnownIndex)
                     val encryptedAnswer =
                         olmEncryptionService.encryptOlm(
                             ForwardedRoomKeyEventContent(
                                 roomId = foundInboundMegolmSession.roomId,
                                 senderKey = foundInboundMegolmSession.senderKey,
                                 sessionId = foundInboundMegolmSession.sessionId,
-                                exportedSession = ExportedSessionKeyValue.of(session.exportAtFirstKnownIndex()),
+                                exportedSession = ExportedSessionKeyValue.of(session),
                                 senderClaimedKey = foundInboundMegolmSession.senderSigningKey,
                                 forwardingKeyChain = foundInboundMegolmSession.forwardingCurve25519KeyChain,
                                 algorithm = EncryptionAlgorithm.Megolm,

@@ -1,8 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.megolm.ExportedSessionKey
-import net.folivo.trixnity.vodozemac.megolm.GroupSession
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.maps.shouldHaveSize
@@ -35,6 +32,11 @@ import net.folivo.trixnity.core.model.events.m.KeyRequestAction
 import net.folivo.trixnity.core.model.events.m.RoomKeyRequestEventContent
 import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventContent.OlmEncryptedToDeviceEventContent
 import net.folivo.trixnity.core.model.keys.*
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
+import net.folivo.trixnity.crypto.driver.megolm.InboundGroupSession
+import net.folivo.trixnity.crypto.invoke
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
@@ -47,10 +49,14 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import net.folivo.trixnity.vodozemac.PickleKey as PickleKey
-import net.folivo.trixnity.vodozemac.megolm.MegolmSessionConfig as MegolmSessionConfig
 
-class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
+class LibVodozemacOutgoingRoomKeyRequestEventHandlerTest :
+    OutgoingRoomKeyRequestEventHandlerTest(LibVodozemacCryptoDriver)
+
+class LibOlmOutgoingRoomKeyRequestEventHandlerTest :
+    OutgoingRoomKeyRequestEventHandlerTest(LibOlmCryptoDriver)
+
+abstract class OutgoingRoomKeyRequestEventHandlerTest(val driver: CryptoDriver) : TrixnityBaseTest() {
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
     private val aliceDevice = "ALICEDEVICE"
@@ -76,6 +82,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
         olmCryptoStore,
         CurrentSyncState(MutableStateFlow(SyncState.RUNNING)),
         testScope.testClock,
+        driver,
     )
 
     private val encryptedEvent = ToDeviceEvent(
@@ -382,8 +389,8 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
     }
 
     private fun sessionKeys(withIndexes: Int): List<ExportedSessionKeyValue> {
-        val outboundSession = GroupSession()
-        val inboundSession = InboundGroupSession(sessionKey = outboundSession.sessionKey)
+        val outboundSession = driver.megolmFactory.groupSession()
+        val inboundSession = driver.megolmFactory.inboundGroupSession(sessionKey = outboundSession.sessionKey)
 
         return buildList {
             add(ExportedSessionKeyValue.of(inboundSession.exportAt(0)!!))
@@ -399,7 +406,7 @@ class OutgoingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
 
     private fun sessionKey() = sessionKeys(0).first()
     private fun pickleToInbound(sessionKey: ExportedSessionKeyValue) =
-        InboundGroupSession.import(sessionKey = ExportedSessionKey.of(sessionKey))
+        driver.megolmFactory.inboundGroupSession.import(sessionKey = driver.megolmFactory.exportedSessionKey(sessionKey))
             .use(InboundGroupSession::pickle)
 
     private suspend fun TestScope.setRequest(receiverDeviceIds: Set<String>) {

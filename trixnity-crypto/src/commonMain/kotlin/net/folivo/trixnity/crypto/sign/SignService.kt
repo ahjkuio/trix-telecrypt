@@ -1,9 +1,5 @@
 package net.folivo.trixnity.crypto.sign
 
-import net.folivo.trixnity.vodozemac.Ed25519PublicKey
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
-import net.folivo.trixnity.vodozemac.Ed25519Signature
-import net.folivo.trixnity.vodozemac.olm.Account
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -15,7 +11,10 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.model.keys.KeyValue.SignedCurve25519KeyValue.SignedCurve25519KeyValueSignable
 import net.folivo.trixnity.core.serialization.canonicalJsonString
-import net.folivo.trixnity.vodozemac.PickleKey as PickleKey
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.keys.Ed25519Signature
+import net.folivo.trixnity.crypto.driver.useAll
+import net.folivo.trixnity.crypto.invoke
 
 interface SignService {
     suspend fun getSelfSignedDeviceKeys(): Signed<DeviceKeys, UserId>
@@ -53,7 +52,15 @@ class SignServiceImpl(
     private val userInfo: UserInfo,
     private val json: Json,
     private val store: SignServiceStore,
+    private val driver: CryptoDriver,
 ) : SignService {
+
+    private val accountFactory = driver.olmFactory.account
+
+    private val pickleKeyFactory = driver.keyFactory.pickleKey
+    private val ed25519SecretKeyFactory = driver.keyFactory.ed25519SecretKey
+    private val ed25519PublicKeyFactory = driver.keyFactory.ed25519PublicKey
+    private val ed25519SignatureFactory = driver.keyFactory.ed25519Signature
 
     override suspend fun getSelfSignedDeviceKeys(): Signed<DeviceKeys, UserId> = sign(
         DeviceKeys(
@@ -69,18 +76,19 @@ class SignServiceImpl(
         val stringToSign = canonicalFilteredJson(jsonObject)
         return when (signWith) {
             SignWith.DeviceKey -> {
-                val olmAccount = Account.fromPickle(
+                accountFactory.fromPickle(
                     store.getOlmAccount(),
-                    PickleKey(store.getOlmPickleKey())
-                )
-                mapOf(
-                    userInfo.userId to keysOf(
-                        Ed25519Key(
-                            id = userInfo.deviceId,
-                            value = KeyValue.Ed25519KeyValue(olmAccount.sign(stringToSign).base64)
+                    pickleKeyFactory(store.getOlmPickleKey())
+                ).use { olmAccount ->
+                    mapOf(
+                        userInfo.userId to keysOf(
+                            Ed25519Key(
+                                id = userInfo.deviceId,
+                                value = KeyValue.Ed25519KeyValue(olmAccount.sign(stringToSign).use(Ed25519Signature::base64))
+                            )
                         )
                     )
-                )
+                }
             }
 
             is SignWith.KeyPair -> {
@@ -89,8 +97,9 @@ class SignServiceImpl(
                         Ed25519Key(
                             id = signWith.publicKey.value,
                             value = KeyValue.Ed25519KeyValue(
-                                Ed25519SecretKey(signWith.privateKey)
-                                    .sign(stringToSign).base64
+                                ed25519SecretKeyFactory(signWith.privateKey)
+                                    .use { it.sign(stringToSign) }
+                                    .use { it.base64 }
                             )
                         )
                     )
@@ -149,9 +158,10 @@ class SignServiceImpl(
                                 "got ${signedObject.signatures?.get(userId)?.map { it.id }} instead"
                     )
                 try {
-                    val key = Ed25519PublicKey(signingKey.value.value)
-                    val signature = Ed25519Signature(signatureKey.value.value)
-                    key.verify(signedString, signature)
+                    useAll(
+                        { ed25519PublicKeyFactory.invoke(signingKey) },
+                        { ed25519SignatureFactory.invoke(signatureKey) }
+                    ) { key, signature -> key.verify(signedString, signature) }
                     VerifyResult.Valid
                 } catch (exception: Exception) {
                     VerifyResult.Invalid("error ${exception.message} of public key $signingKey with signature $signatureKey")

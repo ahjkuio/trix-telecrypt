@@ -127,6 +127,8 @@ class Account internal constructor(ptr: NativePointer) : Managed(ptr, AccountBin
     fun generateOneTimeKeys(
         count: Int,
     ): OneTimeKeyGenerationResult = managedReachableScope {
+        require(count > 0) { "count must be > 0, was: $count" }
+
         val result =
             withResult(NativePointerArray(4)) {
                 AccountBindings.generateOneTimeKeys(it, ptr, count)

@@ -1,7 +1,5 @@
 package net.folivo.trixnity.crypto.sign
 
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
-import net.folivo.trixnity.vodozemac.olm.Account
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.maps.shouldHaveSize
@@ -27,21 +25,29 @@ import net.folivo.trixnity.core.model.keys.KeyValue
 import net.folivo.trixnity.core.model.keys.Signed
 import net.folivo.trixnity.core.model.keys.keysOf
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.crypto.olm.getOlmPublicKeys
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import kotlin.test.Test
 
-class SignServiceTest : TrixnityBaseTest() {
+class LibOlmSignServiceTest : SignServiceTest(LibOlmCryptoDriver)
+class LibVodozemacSignServiceTest : SignServiceTest(LibVodozemacCryptoDriver)
+
+abstract class SignServiceTest(driver: CryptoDriver) : TrixnityBaseTest() {
+
+    private val ed25519SecretKey = driver.keyFactory.ed25519SecretKey
 
     private val json = createMatrixEventJson()
-    private val aliceSigningAccount = Account()
+    private val aliceSigningAccount = driver.olmFactory.account()
     private val ownUserId = UserId("me", "server")
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"
     private val bob = UserId("bob", "server")
-    private val aliceOlmKeys = getOlmPublicKeys(
+    private val aliceOlmKeys = driver.getOlmPublicKeys(
         pickledOlmAccount = aliceSigningAccount.pickle(),
         deviceId = aliceDevice,
     )
@@ -53,11 +59,12 @@ class SignServiceTest : TrixnityBaseTest() {
             override suspend fun getOlmAccount(): String = aliceSigningAccount.pickle()
             override suspend fun getOlmPickleKey(): String? = null
         },
+        driver,
     )
     private val cut = run {
-        val olmAccount = Account()
+        val olmAccount = driver.olmFactory.account()
         val pickled = olmAccount.pickle()
-        val olmKeys = getOlmPublicKeys(pickledOlmAccount = pickled, deviceId = aliceDevice)
+        val olmKeys = driver.getOlmPublicKeys(pickledOlmAccount = pickled, deviceId = aliceDevice)
         SignServiceImpl(
             UserInfo(ownUserId, "ABCDEF", olmKeys.signingKey, olmKeys.identityKey),
             json,
@@ -65,6 +72,7 @@ class SignServiceTest : TrixnityBaseTest() {
                 override suspend fun getOlmAccount(): String = pickled
                 override suspend fun getOlmPickleKey(): String? = null
             },
+            driver,
         )
     }
 
@@ -86,7 +94,7 @@ class SignServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `return signatures from private and public key pair`() = runTest {
-        val privateKey = Ed25519SecretKey()
+        val privateKey = ed25519SecretKey()
         val publicKey = privateKey.publicKey
         val result = cut.signatures(
             JsonObject(mapOf("key" to JsonPrimitive("value"))),

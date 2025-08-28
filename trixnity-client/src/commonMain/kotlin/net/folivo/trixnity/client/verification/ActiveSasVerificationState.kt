@@ -1,6 +1,5 @@
 package net.folivo.trixnity.client.verification
 
-import net.folivo.trixnity.vodozemac.sas.EstablishedSas
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.Json
 import net.folivo.trixnity.client.key.getAllKeysFromUser
@@ -20,6 +19,7 @@ import net.folivo.trixnity.core.model.keys.CrossSigningKeysUsage.MasterKey
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.model.keys.KeyValue
 import net.folivo.trixnity.core.model.keys.Keys
+import net.folivo.trixnity.crypto.driver.sas.EstablishedSas
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.verification.ActiveSasVerificationState")
 

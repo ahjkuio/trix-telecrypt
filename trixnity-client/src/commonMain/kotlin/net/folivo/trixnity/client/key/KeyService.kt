@@ -1,6 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.util.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,6 +32,7 @@ import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.SecureRandom
 import net.folivo.trixnity.crypto.core.createAesHmacSha2MacFromKey
+import net.folivo.trixnity.crypto.driver.CryptoDriver
 import net.folivo.trixnity.crypto.key.*
 import net.folivo.trixnity.crypto.key.DeviceTrustLevel
 import net.folivo.trixnity.crypto.key.UserTrustLevel
@@ -117,10 +117,13 @@ class KeyServiceImpl(
     private val keyTrustService: KeyTrustService,
     private val api: MatrixClientServerApiClient,
     private val matrixClientConfiguration: MatrixClientConfiguration,
+    private val driver: CryptoDriver,
 ) : KeyService {
 
     private val _bootstrapRunning = MutableStateFlow(false)
     override val bootstrapRunning = _bootstrapRunning.asStateFlow()
+
+    private val ed25519SecretKey = driver.keyFactory.ed25519SecretKey
 
     override suspend fun bootstrapCrossSigning(
         recoveryKey: ByteArray,
@@ -138,46 +141,46 @@ class KeyServiceImpl(
             result = api.user.setAccountData(secretKeyEventContent, userInfo.userId, keyId)
                 .flatMap { api.user.setAccountData(DefaultSecretKeyEventContent(keyId), userInfo.userId) }
                 .flatMap {
-                    val (masterSigningPrivateKey, masterSigningPublicKey) = Ed25519SecretKey().use {
-                        it.base64 to it.publicKey
+                    val (masterSigningPrivateKey, masterSigningPublicKey) = ed25519SecretKey().use {
+                        it.base64 to it.publicKey.use(Key::of)
                     }
                     val masterSigningKey = signService.sign(
                         CrossSigningKeys(
                             userId = userInfo.userId,
                             usage = setOf(MasterKey),
-                            keys = keysOf(Key.of(masterSigningPublicKey))
+                            keys = keysOf(masterSigningPublicKey)
                         ),
                         signWith = SignWith.KeyPair(
                             privateKey = masterSigningPrivateKey,
-                            publicKey = KeyValue.of(masterSigningPublicKey),
+                            publicKey = masterSigningPublicKey.value,
                         )
                     )
-                    val (selfSigningPrivateKey, selfSigningPublicKey) = Ed25519SecretKey().use {
-                        it.base64 to it.publicKey
+                    val (selfSigningPrivateKey, selfSigningPublicKey) = ed25519SecretKey().use {
+                        it.base64 to it.publicKey.use(Key::of)
                     }
                     val selfSigningKey = signService.sign(
                         CrossSigningKeys(
                             userId = userInfo.userId,
                             usage = setOf(SelfSigningKey),
-                            keys = keysOf(Key.of(selfSigningPublicKey))
+                            keys = keysOf(selfSigningPublicKey)
                         ),
                         signWith = SignWith.KeyPair(
                             privateKey = masterSigningPrivateKey,
-                            publicKey = KeyValue.of(masterSigningPublicKey),
+                            publicKey = masterSigningPublicKey.value,
                         )
                     )
-                    val (userSigningPrivateKey, userSigningPublicKey) = Ed25519SecretKey().use {
-                        it.base64 to it.publicKey
+                    val (userSigningPrivateKey, userSigningPublicKey) = ed25519SecretKey().use {
+                        it.base64 to it.publicKey.use(Key::of)
                     }
                     val userSigningKey = signService.sign(
                         CrossSigningKeys(
                             userId = userInfo.userId,
                             usage = setOf(UserSigningKey),
-                            keys = keysOf(Key.of(userSigningPublicKey))
+                            keys = keysOf(userSigningPublicKey),
                         ),
                         signWith = SignWith.KeyPair(
                             privateKey = masterSigningPrivateKey,
-                            publicKey = KeyValue.of(masterSigningPublicKey),
+                            publicKey = masterSigningPublicKey.value,
                         )
                     )
 
@@ -264,7 +267,7 @@ class KeyServiceImpl(
                                 recoveryKey,
                                 keyId,
                                 masterSigningPrivateKey,
-                                KeyValue.of(masterSigningPublicKey),
+                                masterSigningPublicKey.value,
                             )
                         }
                         .flatMap {

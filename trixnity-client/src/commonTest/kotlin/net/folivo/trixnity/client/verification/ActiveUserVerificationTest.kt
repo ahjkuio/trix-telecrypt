@@ -32,6 +32,9 @@ import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent
 import net.folivo.trixnity.core.model.events.m.room.RoomMessageEventContent.VerificationRequest
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.test.utils.testClock
@@ -39,8 +42,14 @@ import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+class LibVodozemacActiveUserVerificationTest :
+    ActiveUserVerificationTest(LibVodozemacCryptoDriver)
+
+class LibOlmActiveUserVerificationTest :
+    ActiveDeviceVerificationTest(LibOlmCryptoDriver)
+
 @OptIn(ExperimentalCoroutinesApi::class)
-class ActiveUserVerificationTest : TrixnityBaseTest() {
+abstract class ActiveUserVerificationTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"
@@ -264,6 +273,7 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
             room = roomServiceMock,
             keyTrust = KeyTrustServiceMock(),
             clock = testClock,
+            driver = driver,
         )
         cut.startLifecycle(this)
         cut.state.first { it == AcceptedByOtherDevice } shouldBe AcceptedByOtherDevice
@@ -304,6 +314,7 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
             room = roomServiceMock,
             keyTrust = KeyTrustServiceMock(),
             clock = testClock,
+            driver = driver,
         )
         cut.startLifecycle(this)
         cut.state.first { it == Undefined } shouldBe Undefined
@@ -327,5 +338,6 @@ class ActiveUserVerificationTest : TrixnityBaseTest() {
             room = roomServiceMock,
             keyTrust = KeyTrustServiceMock(),
             clock = testClock,
+            driver = driver,
         )
 }

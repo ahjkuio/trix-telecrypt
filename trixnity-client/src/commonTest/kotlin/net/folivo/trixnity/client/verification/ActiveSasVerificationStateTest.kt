@@ -1,6 +1,5 @@
 package net.folivo.trixnity.client.verification
 
-import net.folivo.trixnity.vodozemac.sas.Sas
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotBeBlank
@@ -19,17 +18,26 @@ import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStar
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
 import kotlin.test.Test
 
-class ActiveSasVerificationStateTest : TrixnityBaseTest() {
+class LibVodozemacActiveSasVerificationStateTest :
+    ActiveSasVerificationStateTest(LibVodozemacCryptoDriver)
+
+class LibOlmActiveSasVerificationStateTest :
+    ActiveSasVerificationStateTest(LibOlmCryptoDriver)
+
+abstract class ActiveSasVerificationStateTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val keyStore = getInMemoryKeyStore()
 
     @Test
     fun `TheirSasStart » accept » send SasAcceptEventContent`() = runTest {
-        val olmSas = Sas()
+        val olmSas = driver.sasFactory()
 
         var step: VerificationStep? = null
         val cut = TheirSasStart(
@@ -57,7 +65,7 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
 
     @Test
     fun `TheirSasStart » accept » cancel when hash not supported`() = runTest {
-        val olmSas = Sas()
+        val olmSas = driver.sasFactory()
         var step: VerificationStep? = null
         val cut = TheirSasStart(
             content = SasStartEventContent(
@@ -85,8 +93,8 @@ class ActiveSasVerificationStateTest : TrixnityBaseTest() {
 
     @Test
     fun `ComparisonByUser » match send SasMacEventContent with own device key and master key`() = runTest {
-        val olmSas1 = Sas()
-        val olmSas2 = Sas()
+        val olmSas1 = driver.sasFactory()
+        val olmSas2 = driver.sasFactory()
         val establishedSas = olmSas1.diffieHellman(olmSas2.publicKey)
         keyStore.updateDeviceKeys(UserId("alice", "server")) {
             mapOf(

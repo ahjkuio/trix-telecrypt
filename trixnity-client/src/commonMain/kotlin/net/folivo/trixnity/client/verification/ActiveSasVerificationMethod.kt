@@ -1,8 +1,5 @@
 package net.folivo.trixnity.client.verification
 
-import net.folivo.trixnity.vodozemac.Curve25519PublicKey
-import net.folivo.trixnity.vodozemac.sas.EstablishedSas
-import net.folivo.trixnity.vodozemac.sas.Sas
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +20,11 @@ import net.folivo.trixnity.core.model.events.m.key.verification.VerificationCanc
 import net.folivo.trixnity.core.model.events.m.key.verification.VerificationStartEventContent.SasStartEventContent
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.model.keys.KeyValue
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.sas.EstablishedSas
+import net.folivo.trixnity.crypto.driver.sas.Sas
+import net.folivo.trixnity.crypto.driver.useAll
+import net.folivo.trixnity.crypto.invoke
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.verification.ActiveSasVerificationMethod")
 
@@ -39,6 +41,7 @@ class ActiveSasVerificationMethod private constructor(
     private val keyStore: KeyStore,
     private val keyTrustService: KeyTrustService,
     private val json: Json,
+    private val driver: CryptoDriver,
     private val olmSas: Sas,
 ) : ActiveVerificationMethod() {
 
@@ -92,6 +95,7 @@ class ActiveSasVerificationMethod private constructor(
             keyStore: KeyStore,
             keyTrustService: KeyTrustService,
             json: Json,
+            driver: CryptoDriver,
         ): ActiveSasVerificationMethod? {
             return when {
                 startEventContent.keyAgreementProtocols.none { it == Curve25519HkdfSha256 } -> {
@@ -131,7 +135,8 @@ class ActiveSasVerificationMethod private constructor(
                     keyStore,
                     keyTrustService,
                     json,
-                    Sas()
+                    driver,
+                    driver.sasFactory(),
                 )
             }
         }
@@ -270,15 +275,21 @@ class ActiveSasVerificationMethod private constructor(
                                 actualTransactionId
                         log.trace { "generate short code from sas info: $sasInfo" }
 
-                        val shared = olmSas.diffieHellman(Curve25519PublicKey.of(theirPublicKey))
-                        establishedSas = shared
-                        val bytes = shared.generateBytes(sasInfo)
-                        val decimal = bytes.decimals.asList
-                        val emojis = bytes.emojiIndices.asList.asSequence().map {
+                        val established = useAll(
+                            { olmSas },
+                            { driver.keyFactory.curve25519PublicKey(theirPublicKey) }
+                        ) { sas, theirPublicKey -> sas.diffieHellman(theirPublicKey) }
+
+                        establishedSas = established
+
+                        val (decimal, emojis) = established.generateBytes(sasInfo).use {
+                            it.decimals.asList to it.emojiIndices.asList
+                        }
+                        val fullEmojis = emojis.asSequence().map {
                             it to checkNotNull(numberToEmojiMapping[it]) { "Cannot find emoji for number $it." }
                         }.toList()
                         _state.value = ComparisonByUser(
-                            decimal = decimal, emojis = emojis,
+                            decimal = decimal, emojis = fullEmojis,
                             ownUserId = ownUserId, ownDeviceId = ownDeviceId,
                             theirUserId = theirUserId, theirDeviceId = theirDeviceId,
                             messageAuthenticationCode = messageAuthenticationCode
@@ -338,7 +349,7 @@ class ActiveSasVerificationMethod private constructor(
                 HkdfHmacSha256V2 -> {
                     log.trace { "checkHkdfHmacSha256Mac with fixed base64" }
                     checkHkdfHmacSha256Mac(theirMac) { input, info ->
-                        establishedSas!!.calculateMac(input, info).let(MacValue::of)
+                        establishedSas!!.calculateMac(input, info).use(MacValue::of)
                     }
                 }
 

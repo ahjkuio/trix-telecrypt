@@ -1,9 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.olm.Account as OlmAccount
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
-import net.folivo.trixnity.vodozemac.megolm.GroupSession
-import net.folivo.trixnity.vodozemac.olm.OlmMessage
 import io.github.oshai.kotlinlogging.Level
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -47,6 +43,10 @@ import net.folivo.trixnity.crypto.core.AesHmacSha2EncryptedData
 import net.folivo.trixnity.crypto.core.SecureRandom
 import net.folivo.trixnity.crypto.core.decryptAesHmacSha2
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
+import net.folivo.trixnity.crypto.driver.olm.Message
 import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
@@ -57,8 +57,14 @@ import kotlin.test.Test
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
+class LibVodozemacDehydratedDeviceServiceTest :
+    DehydratedDeviceServiceTest(LibVodozemacCryptoDriver)
+
+class LibOlmDehydratedDeviceServiceTest :
+    DehydratedDeviceServiceTest(LibOlmCryptoDriver)
+
 @OptIn(MSC3814::class)
-class DehydratedDeviceServiceTest : TrixnityBaseTest() {
+abstract class DehydratedDeviceServiceTest(val driver: CryptoDriver) : TrixnityBaseTest() {
     override val packageLogLevels: Map<String, Level>
         get() = super.packageLogLevels + mapOf("net.folivo.trixnity.client.store.cache" to Level.INFO)
 
@@ -104,6 +110,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         signService = signServiceMock,
         clock = testScope.testClock,
         config = matrixClientConfiguration,
+        driver = driver,
     )
 
     @Test
@@ -111,7 +118,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         val dehydratedDeviceKey = SecureRandom.nextBytes(32)
         var setDehydratedDevice: SetDehydratedDevice.Request? = null
 
-        val (selfSigningPublicKey, selfSigningPrivateKey) = Ed25519SecretKey().use {
+        val (selfSigningPublicKey, selfSigningPrivateKey) = driver.keyFactory.ed25519SecretKey().use {
             it.publicKey to it.base64
         }
 
@@ -154,7 +161,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
 
         val deviceData =
             setDehydratedDevice?.deviceData.shouldBeInstanceOf<DehydratedDeviceData.DehydrationV2Compatibility>()
-        val dehydratedDeviceAccount = OlmAccount.fromPickle(
+        val dehydratedDeviceAccount = driver.olmFactory.account.fromPickle(
             decryptAesHmacSha2(
                 content = with(deviceData) {
                     AesHmacSha2EncryptedData(
@@ -181,10 +188,10 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         var getDehydratedDeviceCalled = false
         var getDehydratedDeviceEventsCalled = false
 
-        val dehydratedDeviceAccount = OlmAccount()
+        val dehydratedDeviceAccount = driver.olmFactory.account()
         dehydratedDeviceAccount.generateOneTimeKeys(dehydratedDeviceAccount.maxNumberOfOneTimeKeys)
 
-        val bobAccount = OlmAccount()
+        val bobAccount = driver.olmFactory.account()
 
         val encryptedData = encryptAesHmacSha2(
             content = dehydratedDeviceAccount.pickle().encodeToByteArray(),
@@ -198,7 +205,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
             mac = encryptedData.mac
         )
 
-        val outboundSession = GroupSession()
+        val outboundSession = driver.megolmFactory.groupSession()
         val megolmSession = RoomKeyEventContent(
             roomId = roomId,
             sessionId = outboundSession.sessionId,
@@ -224,7 +231,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
                     ),
                 )
             )
-        ) as OlmMessage.PreKey.Text
+        ) as Message.PreKey
         val encryptedMegolmSession =
             OlmEncryptedToDeviceEventContent(
                 ciphertext = mapOf(
@@ -285,7 +292,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
             megolmSession.roomId
         ).shouldNotBeNull()
 
-        olmStore.updateOlmSessions(KeyValue.of(bobAccount.identityKeys.curve25519)) {
+        olmStore.updateOlmSessions(KeyValue.of(bobAccount.curve25519Key)) {
             it shouldBe null
         }
     }
@@ -316,10 +323,10 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         var getDehydratedDeviceCalled = false
         var getDehydratedDeviceEventsCalled = false
 
-        val dehydratedDeviceAccount = OlmAccount()
+        val dehydratedDeviceAccount = driver.olmFactory.account()
         dehydratedDeviceAccount.generateOneTimeKeys(dehydratedDeviceAccount.maxNumberOfOneTimeKeys)
 
-        val bobAccount = OlmAccount()
+        val bobAccount = driver.olmFactory.account()
 
         val encryptedData = encryptAesHmacSha2(
             content = dehydratedDeviceAccount.pickle().encodeToByteArray(),
@@ -333,7 +340,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
             mac = encryptedData.mac
         )
 
-        val megolmSession = GroupSession().use { outboundSession ->
+        val megolmSession = driver.megolmFactory.groupSession().use { outboundSession ->
             RoomKeyEventContent(
                 roomId = roomId,
                 sessionId = outboundSession.sessionId,
@@ -352,11 +359,11 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
                         content = megolmSession,
                         sender = bob,
                         senderKeys = keysOf(
-                            Key.of(null, bobAccount.identityKeys.ed25519)
+                            Key.of(null, bobAccount.ed25519Key)
                         ),
                         recipient = alice,
                         recipientKeys = keysOf(
-                            Key.of(null, dehydratedDeviceAccount.identityKeys.ed25519)
+                            Key.of(null, dehydratedDeviceAccount.ed25519Key)
                         ),
                     )
                 )
@@ -377,8 +384,8 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
                         DeviceKeys(
                             bob, "BOB_DEVICE", setOf(),
                             keysOf(
-                                Key.of("BOB_DEVICE", bobAccount.identityKeys.ed25519),
-                                Key.of("BOB_DEVICE", bobAccount.identityKeys.curve25519),
+                                Key.of("BOB_DEVICE", bobAccount.ed25519Key),
+                                Key.of("BOB_DEVICE", bobAccount.curve25519Key),
                             )
                         ), mapOf()
                     ),

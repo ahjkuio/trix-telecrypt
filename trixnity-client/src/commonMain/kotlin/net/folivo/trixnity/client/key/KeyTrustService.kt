@@ -1,7 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.Ed25519PublicKey
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.flow.*
 import net.folivo.trixnity.client.store.*
@@ -16,6 +14,9 @@ import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.SecretType.M_CROSS_SIGNING_SELF_SIGNING
 import net.folivo.trixnity.crypto.SecretType.M_CROSS_SIGNING_USER_SIGNING
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.keys.Ed25519PublicKey
+import net.folivo.trixnity.crypto.driver.keys.Ed25519SecretKey
 import net.folivo.trixnity.crypto.key.decryptSecret
 import net.folivo.trixnity.crypto.key.get
 import net.folivo.trixnity.crypto.sign.*
@@ -48,7 +49,10 @@ class KeyTrustServiceImpl(
     private val globalAccountDataStore: GlobalAccountDataStore,
     private val signService: SignService,
     private val api: MatrixClientServerApiClient,
+    private val driver: CryptoDriver,
 ) : KeyTrustService {
+
+    private val ed25519SecretKey = driver.keyFactory.ed25519SecretKey
 
     override suspend fun checkOwnAdvertisedMasterKeyAndVerifySelf(
         key: ByteArray,
@@ -70,7 +74,7 @@ class KeyTrustServiceImpl(
                 )
             }.getOrNull()
                 ?.let { privateKey ->
-                    Ed25519SecretKey(privateKey)
+                    ed25519SecretKey(privateKey)
                         .use(Ed25519SecretKey::publicKey)
                         .use(Ed25519PublicKey::base64)
                 }

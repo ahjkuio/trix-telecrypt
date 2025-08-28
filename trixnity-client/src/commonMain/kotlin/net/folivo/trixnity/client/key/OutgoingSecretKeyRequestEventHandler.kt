@@ -1,9 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.Ed25519PublicKey
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
-import net.folivo.trixnity.vodozemac.PickleKey
-import net.folivo.trixnity.vodozemac.olm.Account
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.util.reflect.*
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +24,9 @@ import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.AesHmacSha2EncryptedData
 import net.folivo.trixnity.crypto.core.SecureRandom
 import net.folivo.trixnity.crypto.core.decryptAesHmacSha2
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.keys.Ed25519PublicKey
+import net.folivo.trixnity.crypto.driver.keys.Ed25519SecretKey
 import net.folivo.trixnity.crypto.key.get
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmDecrypter
@@ -48,9 +47,13 @@ class OutgoingSecretKeyRequestEventHandler(
     private val globalAccountDataStore: GlobalAccountDataStore,
     private val currentSyncState: CurrentSyncState,
     private val clock: Clock,
+    private val driver: CryptoDriver,
 ) : EventHandler {
     private val ownUserId = userInfo.userId
     private val ownDeviceId = userInfo.deviceId
+
+    private val account = driver.olmFactory.account
+    private val ed25519SecretKey = driver.keyFactory.ed25519SecretKey
 
     override fun startInCoroutineScope(scope: CoroutineScope) {
         olmDecrypter.subscribe(::handleOutgoingKeyRequestAnswer).unsubscribeOnCompletion(scope)
@@ -148,7 +151,7 @@ class OutgoingSecretKeyRequestEventHandler(
             val publicKeyMatches = when (secretType) {
                 SecretType.M_CROSS_SIGNING_USER_SIGNING, SecretType.M_CROSS_SIGNING_SELF_SIGNING -> {
                     val generatedPublicKey = try {
-                        Ed25519SecretKey(content.secret)
+                        ed25519SecretKey(content.secret)
                             .use(Ed25519SecretKey::publicKey)
                             .use(Ed25519PublicKey::base64)
                     } catch (error: Exception) {
@@ -188,7 +191,7 @@ class OutgoingSecretKeyRequestEventHandler(
                                     ),
                                     content.secret.decodeUnpaddedBase64Bytes(), deviceData.algorithm
                                 ).decodeToString()
-                                Account.fromPickle(olmPickle)
+                                account.fromPickle(olmPickle).close()
                                 true
                             }
 

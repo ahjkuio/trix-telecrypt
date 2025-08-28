@@ -148,6 +148,8 @@ kotlin {
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.ktor.utils)
                 implementation(libs.oshai.logging)
+
+                api(projects.trixnityCryptoDriver)
             }
         }
         val olmLibraryMain by creating {
@@ -184,6 +186,7 @@ kotlin {
                 implementation(libs.kotest.assertions.core)
 
                 implementation(projects.trixnityTestUtils)
+                implementation(projects.trixnityCryptoDriver.driverTest)
             }
         }
         androidUnitTest {

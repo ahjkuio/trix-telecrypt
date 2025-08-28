@@ -1,11 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.Curve25519SecretKey
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
-import net.folivo.trixnity.vodozemac.megolm.GroupSession
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
-import net.folivo.trixnity.vodozemac.pkencryption.PkDecryption
-import net.folivo.trixnity.vodozemac.pkencryption.PkEncryption
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.maps.shouldBeEmpty
@@ -49,6 +43,11 @@ import net.folivo.trixnity.core.model.keys.RoomKeyBackupAuthData.RoomKeyBackupV1
 import net.folivo.trixnity.core.model.keys.RoomKeyBackupSessionData.EncryptedRoomKeyBackupV1SessionData.RoomKeyBackupV1SessionData
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.SecretType.M_MEGOLM_BACKUP_V1
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.keys.Curve25519SecretKey
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
+import net.folivo.trixnity.crypto.driver.pkencryption.PkDecryption
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.getValue
@@ -61,7 +60,11 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.seconds
 
-class KeyBackupServiceTest : TrixnityBaseTest() {
+class LibVodozemacKeyBackupServiceTest : KeyBackupServiceTest(LibVodozemacCryptoDriver)
+class LibOlmKeyBackupServiceTest : KeyBackupServiceTest(LibOlmCryptoDriver)
+
+
+abstract class KeyBackupServiceTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val ownUserId = UserId("alice", "server")
     private val ownDeviceId = "DEV"
@@ -77,8 +80,8 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
 
     private val olmSignMock = SignServiceMock()
 
-    private val validKeyBackup = Curve25519SecretKey()
-    private val keyBackup = Curve25519SecretKey()
+    private val validKeyBackup = driver.keyFactory.curve25519SecretKey()
+    private val keyBackup = driver.keyFactory.curve25519SecretKey()
 
     private val currentSyncState = MutableStateFlow(SyncState.STOPPED)
 
@@ -91,6 +94,7 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
         olmSignMock,
         CurrentSyncState(currentSyncState),
         testScope.backgroundScope,
+        driver,
     ).apply {
         startInCoroutineScope(testScope.backgroundScope)
     }
@@ -288,9 +292,9 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
     }
 
     private val encryptedRoomKeyBackupV1SessionData = run {
-        val outboundSession = GroupSession()
+        val outboundSession = driver.megolmFactory.groupSession()
         outboundSession.encrypt("bla")
-        val inboundSession = InboundGroupSession(
+        val inboundSession = driver.megolmFactory.inboundGroupSession(
             sessionKey = outboundSession.sessionKey,
         )
         val data =
@@ -303,10 +307,8 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
                 )
             )
 
-        val pkEncryption = PkEncryption(keyBackup.publicKey)
-        val encryptedData = pkEncryption.encrypt(
-            data.encodeToByteArray()
-        )
+        val pkEncryption = driver.pkEncryption(keyBackup.publicKey.base64)
+        val encryptedData = pkEncryption.encrypt(data)
 
         RoomKeyBackupSessionData.EncryptedRoomKeyBackupV1SessionData.of(encryptedData)
     }
@@ -458,7 +460,7 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
 
     @Test
     fun `bootstrapRoomKeyBackup » upload new room key version and add secret to account data`() = runTest {
-        val (masterSigningPrivateKey, masterSigningPublicKey) = Ed25519SecretKey().use {
+        val (masterSigningPrivateKey, masterSigningPublicKey) = driver.keyFactory.ed25519SecretKey().use {
             it.base64 to it.publicKey
         }
         var setRoomKeyBackupVersionCalled = false
@@ -516,8 +518,8 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
     private val sessionId2 = "session2"
 
     private fun createPickle(): String {
-        val outbound = GroupSession()
-        val inbound = InboundGroupSession(sessionKey = outbound.sessionKey)
+        val outbound = driver.megolmFactory.groupSession()
+        val inbound = driver.megolmFactory.inboundGroupSession(sessionKey = outbound.sessionKey)
         return inbound.pickle()
     }
 
@@ -594,7 +596,7 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
                 SetRoomKeyBackupVersion.Response("2")
             }
         }
-        setVersion(Curve25519SecretKey(), "1")
+        setVersion(driver.keyFactory.curve25519SecretKey(), "1")
 
         continually(1.seconds) {
             setRoomKeyBackupVersionCalled shouldBe false
@@ -699,7 +701,7 @@ class KeyBackupServiceTest : TrixnityBaseTest() {
         deviceKeyTrustLevel(KeySignatureTrustLevel.Valid(true))
         cut.keyBackupCanBeTrusted(
             roomKeyVersion(),
-            PkDecryption()
+            driver.pkDecryption()
                 .use(PkDecryption::secretKey)
                 .use(Curve25519SecretKey::base64)
         ) shouldBe false

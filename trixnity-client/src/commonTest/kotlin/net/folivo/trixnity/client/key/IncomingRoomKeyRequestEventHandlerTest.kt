@@ -1,7 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.megolm.GroupSession
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import net.folivo.trixnity.client.getInMemoryAccountStore
@@ -24,6 +22,9 @@ import net.folivo.trixnity.core.model.events.m.RoomKeyRequestEventContent
 import net.folivo.trixnity.core.model.events.m.room.EncryptedToDeviceEventContent.OlmEncryptedToDeviceEventContent
 import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
@@ -32,7 +33,11 @@ import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
 
-class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
+class LibVodozemacIncomingRoomKeyRequestEventHandlerTest : IncomingRoomKeyRequestEventHandlerTest(LibVodozemacCryptoDriver)
+
+class LibOlmIncomingRoomKeyRequestEventHandlerTest : IncomingRoomKeyRequestEventHandlerTest(LibOlmCryptoDriver)
+
+abstract class IncomingRoomKeyRequestEventHandlerTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val room = RoomId("!room:server")
     private val senderKey = Key.Curve25519Key("sender", "sender")
@@ -60,6 +65,7 @@ class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
         accountStore,
         keyStore,
         olmStore,
+        driver,
     ).apply {
         startInCoroutineScope(testScope.backgroundScope)
     }
@@ -210,8 +216,8 @@ class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
             )
         )
         olmStore.updateInboundMegolmSession(sessionId, room) {
-            val outboundSession = GroupSession()
-            val inboundSession = InboundGroupSession(
+            val outboundSession = driver.megolmFactory.groupSession()
+            val inboundSession = driver.megolmFactory.inboundGroupSession(
                 sessionKey = outboundSession.sessionKey
             )
 
@@ -244,8 +250,8 @@ class IncomingRoomKeyRequestEventHandlerTest : TrixnityBaseTest() {
             )
         )
         olmStore.updateInboundMegolmSession(sessionId, room) {
-            val outboundSession = GroupSession()
-            val inboundSession = InboundGroupSession(
+            val outboundSession = driver.megolmFactory.groupSession()
+            val inboundSession = driver.megolmFactory.inboundGroupSession(
                 sessionKey = outboundSession.sessionKey
             )
 

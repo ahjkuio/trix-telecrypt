@@ -1,6 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.Ed25519SecretKey
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.ktor.util.*
@@ -31,6 +30,9 @@ import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.createAesHmacSha2MacFromKey
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
 import net.folivo.trixnity.crypto.key.encryptSecret
 import net.folivo.trixnity.crypto.sign.VerifyResult
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
@@ -43,7 +45,13 @@ import net.folivo.trixnity.utils.encodeUnpaddedBase64
 import kotlin.random.Random
 import kotlin.test.Test
 
-class KeyTrustServiceTest : TrixnityBaseTest() {
+class LibVodozemacKeyTrustServiceTest :
+    KeyTrustServiceTest(LibVodozemacCryptoDriver)
+
+class LibOlmKeyTrustServiceTest :
+    KeyTrustServiceTest(LibOlmCryptoDriver)
+
+abstract class KeyTrustServiceTest(val driver: CryptoDriver) : TrixnityBaseTest() {
     private val alice = UserId("alice", "server")
     private val aliceDevice = "ALICE_DEVICE"
     private val bob = UserId("bob", "server")
@@ -63,7 +71,7 @@ class KeyTrustServiceTest : TrixnityBaseTest() {
     private val cut = KeyTrustServiceImpl(
         UserInfo(alice, aliceDevice, Ed25519Key(null, ""), Key.Curve25519Key(null, "")),
         keyStore, globalAccountDataStore,
-        signServiceMock, api
+        signServiceMock, api, driver
     )
 
     private val recoveryKey = Random.nextBytes(32)
@@ -76,7 +84,7 @@ class KeyTrustServiceTest : TrixnityBaseTest() {
     }
     private val keyId = "keyId"
 
-    private val _masterSigningKeys = Ed25519SecretKey()
+    private val _masterSigningKeys = driver.keyFactory.ed25519SecretKey()
     private val masterSigningPrivateKey = _masterSigningKeys.base64
     private val masterSigningPublicKey = _masterSigningKeys.publicKey.base64
 

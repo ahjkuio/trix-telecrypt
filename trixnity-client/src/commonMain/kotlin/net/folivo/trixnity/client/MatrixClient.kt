@@ -25,6 +25,8 @@ import net.folivo.trixnity.core.model.events.m.Presence
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.core.serialization.events.EventContentSerializerMappings
 import net.folivo.trixnity.core.subscribeAsFlow
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.useAll
 import net.folivo.trixnity.crypto.sign.SignService
 import net.folivo.trixnity.utils.retry
 import org.koin.core.Koin
@@ -36,8 +38,6 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.jvm.JvmName
 import kotlin.time.Duration
-import net.folivo.trixnity.vodozemac.PickleKey as PickleKey
-import net.folivo.trixnity.vodozemac.olm.Account as OlmAccount
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.MatrixClient")
 
@@ -714,14 +714,23 @@ private suspend fun <T : MatrixClient?> KoinApplication.createMatrixClient(
         coroutineContext = coroutineContext,
     )
 
-    val pickleKey = PickleKey(olmPickleKey)
+    val driver = koin.get<CryptoDriver>()
 
-    val account = olmCryptoStore.getOlmAccount()
-        ?.let { OlmAccount.fromPickle(it, pickleKey)}
-        ?: OlmAccount().also { account -> olmCryptoStore.updateOlmAccount { account.pickle(pickleKey) } }
+    val pickleKey = driver.keyFactory.pickleKey(olmPickleKey)
 
-    val signingKey = Key.of(deviceId, account.ed25519Key)
-    val identityKey = Key.of(deviceId, account.curve25519Key)
+    val (signingKey, identityKey) = (olmCryptoStore.getOlmAccount()
+        ?.let { driver.olmFactory.account.fromPickle(it, pickleKey) }
+        ?: driver.olmFactory.account())
+        .use { account ->
+            olmCryptoStore.updateOlmAccount { account.pickle(pickleKey) }
+
+            useAll(
+                { account.ed25519Key },
+                { account.curve25519Key }
+            ) { signingKey, identityKey ->
+                Key.of(deviceId, signingKey) to Key.of(deviceId, identityKey)
+            }
+        }
 
     modules(module {
         single { UserInfo(userId, deviceId, signingKey, identityKey) }

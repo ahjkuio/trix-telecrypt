@@ -1,10 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.Curve25519PublicKey
-import net.folivo.trixnity.vodozemac.Curve25519SecretKey
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
-import net.folivo.trixnity.vodozemac.pkencryption.PkEncryption
-import net.folivo.trixnity.vodozemac.PickleKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.*
 import kotlinx.coroutines.*
@@ -28,16 +23,18 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.RoomKeyBackupSessionData.EncryptedRoomKeyBackupV1SessionData
 import net.folivo.trixnity.core.model.keys.RoomKeyBackupSessionData.EncryptedRoomKeyBackupV1SessionData.RoomKeyBackupV1SessionData
 import net.folivo.trixnity.crypto.SecretType
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.keys.Curve25519PublicKey
+import net.folivo.trixnity.crypto.driver.keys.Curve25519SecretKey
+import net.folivo.trixnity.crypto.driver.megolm.InboundGroupSession
+import net.folivo.trixnity.crypto.driver.useAll
+import net.folivo.trixnity.crypto.invoke
 import net.folivo.trixnity.crypto.key.encryptSecret
 import net.folivo.trixnity.crypto.olm.StoredInboundMegolmSession
 import net.folivo.trixnity.crypto.sign.SignService
 import net.folivo.trixnity.crypto.sign.SignWith
 import net.folivo.trixnity.crypto.sign.signatures
 import net.folivo.trixnity.utils.retry
-import net.folivo.trixnity.vodozemac.megolm.ExportedSessionKey
-import net.folivo.trixnity.vodozemac.pkencryption.PkDecryption
-import net.folivo.trixnity.vodozemac.pkencryption.PkDecryption.Companion.invoke
-import net.folivo.trixnity.vodozemac.pkencryption.PkEncryptionMessage
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
@@ -74,10 +71,22 @@ class KeyBackupServiceImpl(
     private val signService: SignService,
     private val currentSyncState: CurrentSyncState,
     private val scope: CoroutineScope,
+    private val driver: CryptoDriver,
 ) : KeyBackupService, EventHandler {
     private val ownUserId = userInfo.userId
     private val ownDeviceId = userInfo.deviceId
     private val currentBackupVersion = MutableStateFlow<GetRoomKeysBackupVersionResponse.V1?>(null)
+
+    private val pickleKey = driver.keyFactory.pickleKey
+    private val curve25519SecretKey = driver.keyFactory.curve25519SecretKey
+    private val curve25519PublicKey = driver.keyFactory.curve25519PublicKey
+
+    private val pkEncryption = driver.pkEncryption
+    private val pkDecryption = driver.pkDecryption
+    private val pkMessage = driver.pkMessage
+
+    private val exportedSessionKey = driver.megolmFactory.exportedSessionKey
+    private val inboundGroupSession = driver.megolmFactory.inboundGroupSession
 
     /**
      * This is the active key backup version.
@@ -181,18 +190,20 @@ class KeyBackupServiceImpl(
                     log.debug { "try to find key backup for roomId=$roomId, sessionId=$sessionId, version=$version" }
                     val encryptedSessionData = api.key.getRoomKeys(version, roomId, sessionId).getOrThrow().sessionData
                     require(encryptedSessionData is EncryptedRoomKeyBackupV1SessionData)
-                    val privateKey = Curve25519SecretKey(
-                        keyStore.getSecrets()[SecretType.M_MEGOLM_BACKUP_V1]!!.decryptedPrivateKey
-                    )
-                    val decryption = PkDecryption(privateKey)
-                    val decryptedJson = decryption.decrypt(
-                        PkEncryptionMessage.Text.of(encryptedSessionData)
-                    )
+
+                    val decryptedJson = useAll(
+                        { pkDecryption(keyStore.getSecrets()[SecretType.M_MEGOLM_BACKUP_V1]!!.decryptedPrivateKey) },
+                        { pkMessage(encryptedSessionData) },
+                    ) { decryption, encryptedMessage -> decryption.decrypt(encryptedMessage) }
+
                     val data = api.json.decodeFromString<RoomKeyBackupV1SessionData>(decryptedJson)
-                    val (firstKnownIndex, pickledSession) =
-                        InboundGroupSession.import(sessionKey = ExportedSessionKey.of(data.sessionKey)).use {
-                            it.firstKnownIndex to it.pickle(PickleKey(accountStore.getAccount()!!.olmPickleKey))
-                        }
+                    val (firstKnownIndex, pickledSession) = useAll(
+                        { exportedSessionKey(data.sessionKey) },
+                        { inboundGroupSession.import(it) }
+                    ) { _, inboundGroupSession ->
+                        inboundGroupSession.firstKnownIndex to
+                                inboundGroupSession.pickle(pickleKey(accountStore.getAccount()!!.olmPickleKey))
+                    }
                     val senderSigningKey =
                         data.senderClaimedKeys.filterIsInstance<Key.Ed25519Key>().firstOrNull()
                             ?: throw IllegalArgumentException("sender claimed key should not be empty")
@@ -222,7 +233,7 @@ class KeyBackupServiceImpl(
         privateKey: String,
     ): Boolean {
         val generatedPublicKey = try {
-            Curve25519SecretKey(privateKey)
+            curve25519SecretKey(privateKey)
                 .use(Curve25519SecretKey::publicKey)
                 .use(Curve25519PublicKey::base64)
         } catch (error: Exception) {
@@ -256,11 +267,10 @@ class KeyBackupServiceImpl(
                                 notBackedUpInboundMegolmSessions.values.groupBy { it.roomId }
                                     .mapValues { roomEntries ->
                                         RoomKeyBackup(roomEntries.value.associate { session ->
-                                            val inboundSession = InboundGroupSession.fromPickle(
+                                            val sessionKey = inboundGroupSession.fromPickle(
                                                 session.pickled,
-                                                PickleKey(accountStore.getAccount()!!.olmPickleKey)
-                                            )
-                                            val sessionKey = inboundSession.exportAtFirstKnownIndex()
+                                                pickleKey(accountStore.getAccount()!!.olmPickleKey)
+                                            ).use(InboundGroupSession::exportAtFirstKnownIndex)
 
                                             val sessionData = api.json.encodeToString(
                                                 RoomKeyBackupV1SessionData(
@@ -270,15 +280,14 @@ class KeyBackupServiceImpl(
                                                 )
                                             )
 
-                                            val pke = PkEncryption(Curve25519PublicKey.of(version.authData.publicKey))
+                                            val encryptedSessionData = pkEncryption(version.authData.publicKey.value)
+                                                .use { it.encrypt(sessionData) }
 
                                             session.sessionId to RoomKeyBackupData(
                                                 firstMessageIndex = session.firstKnownIndex,
                                                 forwardedCount = session.forwardingCurve25519KeyChain.size,
                                                 isVerified = session.isTrusted,
-                                                sessionData = EncryptedRoomKeyBackupV1SessionData.of(
-                                                    pke.encrypt(sessionData)
-                                                )
+                                                sessionData = EncryptedRoomKeyBackupV1SessionData.of(encryptedSessionData)
                                             )
                                         })
                                     }
@@ -307,13 +316,13 @@ class KeyBackupServiceImpl(
         masterSigningPrivateKey: String,
         masterSigningPublicKey: KeyValue.Ed25519KeyValue,
     ): Result<Unit> {
-        val (keyBackupPrivateKey, keyBackupPublicKey) = Curve25519SecretKey().use {
-            it.base64 to it.publicKey
+        val (keyBackupPrivateKey, keyBackupPublicKey) = curve25519SecretKey().use {
+            it.base64 to it.publicKey.use(KeyValue::of)
         }
         return api.key.setRoomKeysVersion(
             SetRoomKeyBackupVersionRequest.V1(
                 authData = with(
-                    RoomKeyBackupAuthData.RoomKeyBackupV1AuthData(KeyValue.of(keyBackupPublicKey))
+                    RoomKeyBackupAuthData.RoomKeyBackupV1AuthData(keyBackupPublicKey)
                 ) {
                     val ownDeviceSignature = signService.signatures(this)[ownUserId]
                         ?.firstOrNull()

@@ -1,14 +1,11 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.megolm.ExportedSessionKey
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import net.folivo.trixnity.client.CurrentSyncState
 import net.folivo.trixnity.client.store.*
 import net.folivo.trixnity.client.utils.retry
-import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClient
 import net.folivo.trixnity.core.*
 import net.folivo.trixnity.core.ClientEventEmitter.Priority
@@ -19,6 +16,8 @@ import net.folivo.trixnity.core.model.events.m.RoomKeyRequestEventContent
 import net.folivo.trixnity.core.model.keys.EncryptionAlgorithm
 import net.folivo.trixnity.core.model.keys.Key
 import net.folivo.trixnity.crypto.core.SecureRandom
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.invoke
 import net.folivo.trixnity.crypto.key.get
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.crypto.olm.OlmDecrypter
@@ -46,6 +45,7 @@ class OutgoingRoomKeyRequestEventHandlerImpl(
     private val olmCryptoStore: OlmCryptoStore,
     private val currentSyncState: CurrentSyncState,
     private val clock: Clock,
+    private val driver: CryptoDriver,
 ) : EventHandler, OutgoingRoomKeyRequestEventHandler {
     private val ownUserId = userInfo.userId
     private val ownDeviceId = userInfo.deviceId
@@ -75,8 +75,10 @@ class OutgoingRoomKeyRequestEventHandlerImpl(
 
             val (firstKnownIndex, pickledSession) =
                 try {
-                    InboundGroupSession.import(sessionKey = ExportedSessionKey.of(content.exportedSession)).use {
-                        it.firstKnownIndex to it.pickle(PickleKey(accountStore.getAccount()!!.olmPickleKey))
+                    driver.megolmFactory.inboundGroupSession.import(
+                        driver.megolmFactory.exportedSessionKey(content.exportedSession)
+                    ).use {
+                        it.firstKnownIndex to it.pickle(driver.keyFactory.pickleKey(accountStore.getAccount()!!.olmPickleKey))
                     }
                 } catch (exception: Exception) {
                     log.warn(exception) { "could not import olm inbound session" }

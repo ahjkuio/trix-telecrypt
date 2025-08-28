@@ -1,7 +1,5 @@
 package net.folivo.trixnity.client.verification
 
-import net.folivo.trixnity.vodozemac.Curve25519PublicKey
-import net.folivo.trixnity.vodozemac.sas.Sas
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -31,13 +29,23 @@ import net.folivo.trixnity.core.model.keys.*
 import net.folivo.trixnity.core.model.keys.EncryptionAlgorithm.Megolm
 import net.folivo.trixnity.core.model.keys.Key.Ed25519Key
 import net.folivo.trixnity.core.serialization.createMatrixEventJson
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
+import net.folivo.trixnity.crypto.invoke
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.getValue
 import net.folivo.trixnity.test.utils.runTest
 import net.folivo.trixnity.test.utils.suspendLazy
 import kotlin.test.Test
 
-class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
+class LibVodozemacActiveSasVerificationMethodTest :
+    ActiveSasVerificationMethodTest(LibVodozemacCryptoDriver)
+
+class LibOlmActiveSasVerificationMethodTest :
+    ActiveSasVerificationMethodTest(LibOlmCryptoDriver)
+
+abstract class ActiveSasVerificationMethodTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val aliceDevice = "AAAAAA"
@@ -71,6 +79,7 @@ class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
             keyStore = keyStore,
             keyTrustService = keyTrustService,
             json = json,
+            driver = driver,
         )!!
     }
 
@@ -97,6 +106,7 @@ class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
             keyStore = keyStore,
             keyTrustService = keyTrustService,
             json = json,
+            driver = driver,
         )
         method shouldBe null
         val result = sendVerificationStepFlow.first()
@@ -127,6 +137,7 @@ class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
             keyStore = keyStore,
             keyTrustService = keyTrustService,
             json = json,
+            driver = driver,
         )
         method shouldBe null
         val result = sendVerificationStepFlow.first()
@@ -621,7 +632,7 @@ class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
             )
         }
 
-        val bobOlmSas = Sas()
+        val bobOlmSas = driver.sasFactory()
 
         cut.handleVerificationStep(
             SasAcceptEventContent(
@@ -642,7 +653,7 @@ class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
 
         val alicePublicKey = sendVerificationStepFlow.filterIsInstance<SasKeyEventContent>().first().key
         val establishedSas = bobOlmSas.diffieHellman(
-            Curve25519PublicKey.of(alicePublicKey)
+            driver.keyFactory.curve25519PublicKey(alicePublicKey)
         )
 
         var sasMacFromBob: VerificationStep? = null
@@ -688,7 +699,7 @@ class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
             )
         }
 
-        val bobOlmSas = Sas()
+        val bobOlmSas = driver.sasFactory()
 
         cut.handleVerificationStep(
             SasAcceptEventContent(
@@ -711,7 +722,7 @@ class ActiveSasVerificationMethodTest : TrixnityBaseTest() {
         val alicePublicKey = sendVerificationStepFlow.filterIsInstance<SasKeyEventContent>().first().key
 
         val establishedSas = bobOlmSas.diffieHellman(
-            Curve25519PublicKey.of(alicePublicKey)
+            driver.keyFactory.curve25519PublicKey(alicePublicKey)
         )
 
         ComparisonByUser(

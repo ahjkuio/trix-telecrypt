@@ -1,14 +1,5 @@
 package net.folivo.trixnity.crypto.olm
 
-import net.folivo.trixnity.vodozemac.Curve25519PublicKey
-import net.folivo.trixnity.vodozemac.PickleKey
-import net.folivo.trixnity.vodozemac.VodozemacException
-import net.folivo.trixnity.vodozemac.megolm.GroupSession
-import net.folivo.trixnity.vodozemac.megolm.InboundGroupSession
-import net.folivo.trixnity.vodozemac.megolm.MegolmMessage
-import net.folivo.trixnity.vodozemac.olm.Account
-import net.folivo.trixnity.vodozemac.olm.OlmMessage
-import net.folivo.trixnity.vodozemac.olm.Session
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -35,8 +26,14 @@ import net.folivo.trixnity.core.model.keys.Key.*
 import net.folivo.trixnity.core.model.keys.KeyAlgorithm
 import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.core.model.keys.keysOf
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.CryptoDriverException
+import net.folivo.trixnity.crypto.driver.megolm.GroupSession
+import net.folivo.trixnity.crypto.driver.olm.Session
+import net.folivo.trixnity.crypto.driver.useAll
 import net.folivo.trixnity.crypto.key.DeviceTrustLevel
 import net.folivo.trixnity.crypto.key.get
+import net.folivo.trixnity.crypto.invoke
 import net.folivo.trixnity.crypto.of
 import net.folivo.trixnity.crypto.olm.OlmEncryptionService.*
 import net.folivo.trixnity.crypto.sign.SignService
@@ -56,7 +53,7 @@ interface OlmEncryptionService {
 
     sealed interface EncryptOlmError {
         data class OlmLibraryError(
-            val error: VodozemacException,
+            val error: CryptoDriverException,
         ) : EncryptOlmError, IllegalStateException("error while encrypting with olm", error)
 
         data class KeyNotFound(
@@ -97,7 +94,7 @@ interface OlmEncryptionService {
 
     sealed interface DecryptOlmError {
         data class OlmLibraryError(
-            val error: VodozemacException,
+            val error: CryptoDriverException,
         ) : DecryptOlmError, IllegalStateException("error while decrypting with olm", error)
 
         data class KeyNotFound(
@@ -131,7 +128,7 @@ interface OlmEncryptionService {
 
     sealed interface EncryptMegolmError {
         data class OlmLibraryError(
-            val error: VodozemacException,
+            val error: CryptoDriverException,
         ) : EncryptMegolmError, IllegalStateException("error while encrypting with megolm", error)
     }
 
@@ -144,7 +141,7 @@ interface OlmEncryptionService {
 
     sealed interface DecryptMegolmError {
         data class OlmLibraryError(
-            val error: VodozemacException,
+            val error: CryptoDriverException,
         ) : DecryptMegolmError, IllegalStateException("error while decrypting with megolm", error)
 
         data object MegolmKeyNotFound : DecryptMegolmError,
@@ -174,7 +171,20 @@ class OlmEncryptionServiceImpl(
     private val requests: OlmEncryptionServiceRequestHandler,
     private val signService: SignService,
     private val clock: Clock,
+    private val driver: CryptoDriver
 ) : OlmEncryptionService {
+
+    private val pickleKeyFactory = driver.keyFactory.pickleKey
+
+    private val accountFactory = driver.olmFactory.account
+    private val messageFactory = driver.olmFactory.message
+    private val sessionFactory = driver.olmFactory.session
+
+    private val groupSessionFactory = driver.megolmFactory.groupSession
+    private val inboundGroupSessionFactory = driver.megolmFactory.inboundGroupSession
+    private val megolmMessageFactory = driver.megolmFactory.messageFactory
+
+    private val curve25519PublicKeyFactory = driver.keyFactory.curve25519PublicKey
 
     private val ownUserId: UserId = userInfo.userId
     private val ownDeviceId: String = userInfo.deviceId
@@ -264,14 +274,20 @@ class OlmEncryptionServiceImpl(
                         keyVerifyState
                     )
                 try {
-                    val olmAccount = Account.fromPickle(
+                    val session = accountFactory.fromPickle(
                         store.getOlmAccount(),
-                        PickleKey(store.getOlmPickleKey())
-                    )
-                    val session = olmAccount.createOutboundSession(
-                        identityKey = Curve25519PublicKey(identityKey.value.value),
-                        oneTimeKey = Curve25519PublicKey(oneTimeKey.value.value),
-                    )
+                        pickleKeyFactory(store.getOlmPickleKey())
+                    ).use { olmAccount ->
+                        useAll(
+                            { curve25519PublicKeyFactory(identityKey) },
+                            { curve25519PublicKeyFactory(oneTimeKey) },
+                        ) { identityKey, oneTimeKey ->
+                            olmAccount.createOutboundSession(
+                                identityKey = identityKey,
+                                oneTimeKey = oneTimeKey,
+                            )
+                        }
+                    }
                     encryptionResult = encryptWithOlmSession(
                         olmSession = session,
                         content = content,
@@ -282,33 +298,34 @@ class OlmEncryptionServiceImpl(
                     StoredOlmSession(
                         sessionId = session.sessionId,
                         senderKey = identityKey.value,
-                        pickled = session.pickle(PickleKey(store.getOlmPickleKey())),
+                        pickled = session.pickle(pickleKeyFactory(store.getOlmPickleKey())),
                         createdAt = clock.now(),
                         lastUsedAt = clock.now(),
                         initiatedByThisDevice = true,
                     )
-                } catch (olmLibraryException: VodozemacException) {
+                } catch (olmLibraryException: CryptoDriverException) {
                     throw EncryptOlmError.OlmLibraryError(olmLibraryException)
                 }
             } else {
                 log.debug { "encrypt olm event with existing session for device (userId=$userId, deviceId=$deviceId)" }
                 try {
-                    val olmSession = Session.fromPickle(
+                    sessionFactory.fromPickle(
                         lastUsedOlmStoredOlmSessions.pickled,
-                        PickleKey(store.getOlmPickleKey()),
-                    )
-                    encryptionResult = encryptWithOlmSession(
-                        olmSession = olmSession,
-                        content = content,
-                        userId = userId,
-                        identityKey = identityKey,
-                        signingKey = signingKey,
-                    )
-                    lastUsedOlmStoredOlmSessions.copy(
-                        pickled = olmSession.pickle(PickleKey(store.getOlmPickleKey())),
-                        lastUsedAt = clock.now()
-                    )
-                } catch (olmLibraryException: VodozemacException) {
+                        pickleKeyFactory(store.getOlmPickleKey()),
+                    ).use { olmSession ->
+                        encryptionResult = encryptWithOlmSession(
+                            olmSession = olmSession,
+                            content = content,
+                            userId = userId,
+                            identityKey = identityKey,
+                            signingKey = signingKey,
+                        )
+                        lastUsedOlmStoredOlmSessions.copy(
+                            pickled = olmSession.pickle(pickleKeyFactory(store.getOlmPickleKey())),
+                            lastUsedAt = clock.now()
+                        )
+                    }
+                } catch (olmLibraryException: CryptoDriverException) {
                     throw EncryptOlmError.OlmLibraryError(olmLibraryException)
                 }
             }
@@ -387,24 +404,24 @@ class OlmEncryptionServiceImpl(
 
             storedSessions?.sortedByDescending { it.lastUsedAt }?.firstNotNullOfOrNull { storedSession ->
                 try {
-                    val olmSession = Session.fromPickle(
+                    sessionFactory.fromPickle(
                         storedSession.pickled,
-                        PickleKey(store.getOlmPickleKey()),
-                    )
-
-                    try {
-                        olmSession.decrypt(OlmMessage.Text.of(ciphertext))
-                    } catch (e: Throwable) {
-                        log.debug { "could not decrypt: ${e.message}" }
-                        null
-                    }?.let { decrypted ->
-                        decryptionResult = decryptWithOlmSession(decrypted)
-                        storedSession.copy(
-                            pickled = olmSession.pickle(PickleKey(store.getOlmPickleKey())),
-                            lastUsedAt = clock.now()
-                        )
+                        pickleKeyFactory(store.getOlmPickleKey())
+                    ).use { olmSession ->
+                        try {
+                            messageFactory(ciphertext).use(olmSession::decrypt)
+                        } catch (e: Throwable) {
+                            log.debug { "could not decrypt: ${e.message}" }
+                            null
+                        }?.let { decrypted ->
+                            decryptionResult = decryptWithOlmSession(decrypted)
+                            storedSession.copy(
+                                pickled = olmSession.pickle(pickleKeyFactory(store.getOlmPickleKey())),
+                                lastUsedAt = clock.now()
+                            )
+                        }
                     }
-                } catch (olmLibraryException: VodozemacException) {
+                } catch (olmLibraryException: CryptoDriverException) {
                     createRecoveryOlmSession(storedSessions)
                     throw DecryptOlmError.OlmLibraryError(olmLibraryException)
                 }
@@ -414,26 +431,30 @@ class OlmEncryptionServiceImpl(
                 lateinit var newStoredOlmSession: StoredOlmSession
                 try {
                     store.updateOlmAccount {
-                        val olmAccount =
-                            Account.fromPickle(it, PickleKey(store.getOlmPickleKey()))
-                        log.debug { "decrypt olm event with new session (userId=$userId, deviceId=$deviceId)" }
-                        val (plaintext, olmSession) = olmAccount.createInboundSession(
-                            preKeyMessage = OlmMessage.PreKey.Text.of(ciphertext.body),
-                            theirIdentityKey = Curve25519PublicKey.of(senderIdentityKey),
-                        )
-                        // No need to remove one time key manually,
-                        // see https://docs.rs/vodozemac/latest/vodozemac/olm/struct.Account.html#method.remove_one_time_key
-                        decryptionResult = decryptWithOlmSession(plaintext)
-                        newStoredOlmSession = StoredOlmSession(
-                            sessionId = olmSession.sessionId,
-                            senderKey = senderIdentityKey,
-                            pickled = olmSession.pickle(PickleKey(store.getOlmPickleKey())),
-                            createdAt = clock.now(),
-                            lastUsedAt = clock.now()
-                        )
-                        olmAccount.pickle(PickleKey(store.getOlmPickleKey()))
+                        accountFactory.fromPickle(
+                            it, pickleKeyFactory(store.getOlmPickleKey())
+                        ).use { olmAccount ->
+                            log.debug { "decrypt olm event with new session (userId=$userId, deviceId=$deviceId)" }
+
+                            val (plaintext, olmSession) = useAll(
+                                { messageFactory.preKey(ciphertext.body) },
+                                { curve25519PublicKeyFactory(senderIdentityKey) },
+                                olmAccount::createInboundSession
+                            )
+                            // No need to remove one time key manually,
+                            // see https://docs.rs/vodozemac/latest/vodozemac/olm/struct.Account.html#method.remove_one_time_key
+                            decryptionResult = decryptWithOlmSession(plaintext)
+                            newStoredOlmSession = StoredOlmSession(
+                                sessionId = olmSession.sessionId,
+                                senderKey = senderIdentityKey,
+                                pickled = olmSession.pickle(pickleKeyFactory(store.getOlmPickleKey())),
+                                createdAt = clock.now(),
+                                lastUsedAt = clock.now()
+                            )
+                            olmAccount.pickle(pickleKeyFactory(store.getOlmPickleKey()))
+                        }
                     }
-                } catch (olmLibraryException: VodozemacException) {
+                } catch (olmLibraryException: CryptoDriverException) {
                     log.debug { "could not decrypt olm event with new session (userId=$userId, deviceId=$deviceId), create recovery session. Reason: ${olmLibraryException.message}" }
                     createRecoveryOlmSession(storedSessions)
                     throw DecryptOlmError.OlmLibraryError(olmLibraryException)
@@ -554,36 +575,37 @@ class OlmEncryptionServiceImpl(
                             } else deviceKeys
                         }.mapValues { it.value.keys }
                 try {
-                    val outboundSession = GroupSession()
-                    val inboundSession = InboundGroupSession(sessionKey = outboundSession.sessionKey)
-                    store.updateInboundMegolmSession(inboundSession.sessionId, roomId) {
-                        StoredInboundMegolmSession(
-                            senderKey = ownCurve25519Key.value,
-                            sessionId = inboundSession.sessionId,
-                            roomId = roomId,
-                            firstKnownIndex = inboundSession.firstKnownIndex.toLong(),
-                            hasBeenBackedUp = false,
-                            isTrusted = true,
-                            senderSigningKey = ownEd25519Key.value,
-                            forwardingCurve25519KeyChain = listOf(),
-                            pickled = inboundSession.pickle(PickleKey(store.getOlmPickleKey())),
-                        )
+                    useAll(
+                        { groupSessionFactory() },
+                        { it.sessionKey.use(inboundGroupSessionFactory::invoke) }
+                    ) { outboundSession, inboundSession ->
+                        store.updateInboundMegolmSession(inboundSession.sessionId, roomId) {
+                            StoredInboundMegolmSession(
+                                senderKey = ownCurve25519Key.value,
+                                sessionId = inboundSession.sessionId,
+                                roomId = roomId,
+                                firstKnownIndex = inboundSession.firstKnownIndex.toLong(),
+                                hasBeenBackedUp = false,
+                                isTrusted = true,
+                                senderSigningKey = ownEd25519Key.value,
+                                forwardingCurve25519KeyChain = listOf(),
+                                pickled = inboundSession.pickle(pickleKeyFactory(store.getOlmPickleKey())),
+                            )
+                        }
+                        encryptWithMegolmSession(outboundSession, content, roomId, newUserDevices) to
+                                outboundSession.pickle(pickleKeyFactory(store.getOlmPickleKey()))
                     }
-                    encryptWithMegolmSession(outboundSession, content, roomId, newUserDevices) to
-                            outboundSession.pickle(PickleKey(store.getOlmPickleKey()))
-                } catch (olmLibraryException: VodozemacException) {
+                } catch (olmLibraryException: CryptoDriverException) {
                     throw EncryptMegolmError.OlmLibraryError(olmLibraryException)
                 }
             } else {
                 log.debug { "encrypt megolm event with existing session" }
                 try {
-                    val session = GroupSession.fromPickle(
-                        storedSession.pickled,
-                        PickleKey(store.getOlmPickleKey())
-                    )
-                    encryptWithMegolmSession(session, content, roomId, storedSession.newDevices) to
-                            session.pickle(PickleKey(store.getOlmPickleKey()))
-                } catch (olmLibraryException: VodozemacException) {
+                    val pickleKey = pickleKeyFactory(store.getOlmPickleKey())
+                    groupSessionFactory.fromPickle(storedSession.pickled, pickleKey).use { session ->
+                        encryptWithMegolmSession(session, content, roomId, storedSession.newDevices) to session.pickle(pickleKey)
+                    }
+                } catch (olmLibraryException: CryptoDriverException) {
                     throw EncryptMegolmError.OlmLibraryError(olmLibraryException)
                 }
             }
@@ -612,15 +634,18 @@ class OlmEncryptionServiceImpl(
             ?: throw DecryptMegolmError.MegolmKeyNotFound
 
         val (plaintext, messageIndex) = try {
-            val session = InboundGroupSession.fromPickle(
+            inboundGroupSessionFactory.fromPickle(
                 storedSession.pickled,
-                PickleKey(store.getOlmPickleKey())
-            )
-            session.decrypt(MegolmMessage.Text.of(encryptedContent.ciphertext))
-        } catch (e: VodozemacException) {
-            if (e.message?.startsWith("The message was encrypted using an unknown message index") == true)
-                throw DecryptMegolmError.MegolmKeyUnknownMessageIndex
-            else throw DecryptMegolmError.OlmLibraryError(e)
+                pickleKeyFactory(store.getOlmPickleKey()),
+            ).use { session ->
+                session.decrypt(megolmMessageFactory(encryptedContent.ciphertext))
+            }
+        } catch (e: CryptoDriverException) {
+            when {
+                e.message == "UNKNOWN_MESSAGE_INDEX" -> throw DecryptMegolmError.MegolmKeyUnknownMessageIndex
+                e.message?.startsWith("The message was encrypted using an unknown message index") == true -> throw DecryptMegolmError.MegolmKeyUnknownMessageIndex
+                else -> throw DecryptMegolmError.OlmLibraryError(e)
+            }
         }
 
         val serializer = json.serializersModule.getContextual(DecryptedMegolmEvent::class)

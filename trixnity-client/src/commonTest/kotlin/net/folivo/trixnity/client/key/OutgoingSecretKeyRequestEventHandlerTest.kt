@@ -1,8 +1,5 @@
 package net.folivo.trixnity.client.key
 
-import net.folivo.trixnity.vodozemac.*
-import net.folivo.trixnity.vodozemac.olm.Account
-import net.folivo.trixnity.vodozemac.pkencryption.PkDecryption
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.maps.shouldHaveSize
@@ -51,6 +48,14 @@ import net.folivo.trixnity.core.model.keys.KeyValue.Curve25519KeyValue
 import net.folivo.trixnity.crypto.SecretType
 import net.folivo.trixnity.crypto.core.SecureRandom
 import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
+import net.folivo.trixnity.crypto.driver.CryptoDriver
+import net.folivo.trixnity.crypto.driver.keys.Curve25519PublicKey
+import net.folivo.trixnity.crypto.driver.keys.Curve25519SecretKey
+import net.folivo.trixnity.crypto.driver.keys.Ed25519PublicKey
+import net.folivo.trixnity.crypto.driver.keys.Ed25519SecretKey
+import net.folivo.trixnity.crypto.driver.libolm.LibOlmCryptoDriver
+import net.folivo.trixnity.crypto.driver.libvodozemac.LibVodozemacCryptoDriver
+import net.folivo.trixnity.crypto.driver.pkencryption.PkDecryption
 import net.folivo.trixnity.crypto.olm.DecryptedOlmEventContainer
 import net.folivo.trixnity.test.utils.*
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
@@ -64,8 +69,14 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+class LibVodozemacOutgoingSecretKeyRequestEventHandlerTest :
+    OutgoingSecretKeyRequestEventHandlerTest(LibVodozemacCryptoDriver)
+
+class LibOlmOutgoingSecretKeyRequestEventHandlerTest :
+    OutgoingSecretKeyRequestEventHandlerTest(LibOlmCryptoDriver)
+
 @OptIn(MSC3814::class)
-class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
+abstract class OutgoingSecretKeyRequestEventHandlerTest(val driver: CryptoDriver) : TrixnityBaseTest() {
 
     private val alice = UserId("alice", "server")
     private val bob = UserId("bob", "server")
@@ -88,7 +99,8 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
         keyStore,
         globalAccountDataStore,
         CurrentSyncState(currentSyncState),
-        testScope.testClock
+        testScope.testClock,
+        driver,
     )
 
     private val encryptedEvent = ToDeviceEvent(
@@ -98,7 +110,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
         ), bob
     )
 
-    private val _crossSigningKeys = Ed25519SecretKey().use {
+    private val _crossSigningKeys = driver.keyFactory.ed25519SecretKey().use {
         val privateKey = it.base64
         val publicKey = it.publicKey.use(Ed25519PublicKey::base64)
 
@@ -107,7 +119,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
     private val crossSigningPublicKey = _crossSigningKeys.first
     private val crossSigningPrivateKey = _crossSigningKeys.second
 
-    private val _backupKeys = PkDecryption().use {
+    private val _backupKeys = driver.pkDecryption().use {
         val privateKey = it.secretKey.use(Curve25519SecretKey::base64)
         val publicKey = it.publicKey.use(Curve25519PublicKey::base64)
 
@@ -231,7 +243,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
             setDeviceKeys(true)
             setRequest(SecretType.M_CROSS_SIGNING_USER_SIGNING, setOf(aliceDevice))
             setCrossSigningKeys(
-                Ed25519SecretKey()
+                driver.keyFactory.ed25519SecretKey()
                     .use(Ed25519SecretKey::publicKey)
                     .use(Ed25519PublicKey::base64)
             )
@@ -257,7 +269,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
             setDeviceKeys(true)
             setRequest(SecretType.M_MEGOLM_BACKUP_V1, setOf(aliceDevice))
             returnRoomKeysVersion(
-                PkDecryption()
+                driver.pkDecryption()
                     .use(PkDecryption::publicKey)
                     .use(Curve25519PublicKey::base64)
             )
@@ -776,7 +788,7 @@ class OutgoingSecretKeyRequestEventHandlerTest : TrixnityBaseTest() {
                     deviceData =
                         with(
                             encryptAesHmacSha2(
-                                (pickle ?: Account().pickle()).encodeToByteArray(),
+                                (pickle ?: driver.olmFactory.account().pickle()).encodeToByteArray(),
                                 key.decodeUnpaddedBase64Bytes(),
                                 DehydratedDeviceData.DehydrationV2Compatibility.ALGORITHM
                             )
