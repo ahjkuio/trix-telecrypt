@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import net.folivo.trixnity.client.*
 import net.folivo.trixnity.client.crypto.ClientOlmStore
-import net.folivo.trixnity.client.mocks.KeyServiceMock
 import net.folivo.trixnity.client.mocks.SignServiceMock
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel
 import net.folivo.trixnity.client.store.KeySignatureTrustLevel.Valid
@@ -45,10 +44,10 @@ import net.folivo.trixnity.crypto.core.encryptAesHmacSha2
 import net.folivo.trixnity.olm.*
 import net.folivo.trixnity.test.utils.TrixnityBaseTest
 import net.folivo.trixnity.test.utils.runTest
+import net.folivo.trixnity.test.utils.testClock
 import net.folivo.trixnity.testutils.PortableMockEngineConfig
 import net.folivo.trixnity.testutils.matrixJsonEndpoint
 import kotlin.test.Test
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(MSC3814::class)
@@ -62,7 +61,6 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
     private val aliceDevice = "ALICEDEVICE"
 
     private val signServiceMock = SignServiceMock()
-    private val keyServiceMock = KeyServiceMock()
     private val keyStore = getInMemoryKeyStore()
     private val olmCryptoStore = getInMemoryOlmStore()
     private val olmStore = ClientOlmStore(
@@ -78,8 +76,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
 
     private val userInfo = UserInfo(
         alice,
-        aliceDevice,
-        Key.Ed25519Key(aliceDevice, "ed25519Key"),
+        aliceDevice, Ed25519Key(aliceDevice, "ed25519Key"),
         Curve25519Key(aliceDevice, "curve25519Key")
     )
 
@@ -88,7 +85,6 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
     @OptIn(ExperimentalSerializationApi::class)
     private val decryptedOlmEventSerializer =
         requireNotNull(json.serializersModule.getContextual(DecryptedOlmEvent::class))
-    private val clock = Clock.System
     private val matrixClientConfiguration = MatrixClientConfiguration()
 
     private val cut = DehydratedDeviceService(
@@ -98,7 +94,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         json = json,
         olmStore = olmStore,
         signService = signServiceMock,
-        clock = clock,
+        clock = testScope.testClock,
         config = matrixClientConfiguration,
     )
 
@@ -107,7 +103,7 @@ class DehydratedDeviceServiceTest : TrixnityBaseTest() {
         val dehydratedDeviceKey = SecureRandom.nextBytes(32)
         var setDehydratedDevice: SetDehydratedDevice.Request? = null
 
-        val (selfSigningPublicKey, selfSigningPrivateKey) = freeAfter(OlmPkSigning.create()) {
+        val (_, selfSigningPrivateKey) = freeAfter(OlmPkSigning.create()) {
             it.publicKey to it.privateKey
         }
 
