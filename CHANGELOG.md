@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Delete read receipts on non-join
 - Make trixnity-olm API non suspend
 - Make trixnity-olm API accept null pickle keys
+- Add StringWrapper's for more type safety
 
 ### Deprecated
 
