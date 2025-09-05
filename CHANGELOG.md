@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed that FullRepositoryObservableCacheIndex may forget fully loaded state
+- Add testClock for determinism to fix flaky tests
 
 ### Security
 
