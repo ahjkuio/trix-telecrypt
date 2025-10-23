@@ -124,3 +124,18 @@ kotlin {
         }
     }
 }
+
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        pom {
+            licenses {
+                license {
+                    // https://github.com/openssl/openssl/blob/master/LICENSE.txt
+                    name = "Apache License 2.0"
+                    url = "https://www.apache.org/licenses/LICENSE-2.0"
+                    comments = "openssl binaries"
+                }
+            }
+        }
+    }
+}

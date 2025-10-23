@@ -215,3 +215,19 @@ kotlin {
         }
     }
 }
+
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        pom {
+            licenses {
+                license {
+                    // https://gitlab.matrix.org/matrix-org/olm/-/blob/master/LICENSE
+                    // https://gitlab.com/trixnity/trixnity-olm-binaries/-/blob/main/LICENSE
+                    name = "Apache License 2.0"
+                    url = "https://www.apache.org/licenses/LICENSE-2.0"
+                    comments = "libolm binaries"
+                }
+            }
+        }
+    }
+}
