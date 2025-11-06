@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.SharingStarted.Companion.Eagerly
 import kotlinx.serialization.json.Json
-import net.folivo.trixnity.client.MatrixClient.*
+import net.folivo.trixnity.client.MatrixClient.LoginState
 import net.folivo.trixnity.client.MatrixClient.LoginState.*
 import net.folivo.trixnity.client.MatrixClientConfiguration.DeleteRooms
 import net.folivo.trixnity.client.media.MediaStore
@@ -14,7 +14,6 @@ import net.folivo.trixnity.client.store.*
 import net.folivo.trixnity.clientserverapi.client.*
 import net.folivo.trixnity.clientserverapi.model.authentication.IdentifierType
 import net.folivo.trixnity.clientserverapi.model.authentication.LoginType
-import net.folivo.trixnity.clientserverapi.model.authentication.OAuth2ServerMetadata
 import net.folivo.trixnity.clientserverapi.model.users.Filters
 import net.folivo.trixnity.core.ClientEventEmitter
 import net.folivo.trixnity.core.EventHandler
@@ -31,12 +30,10 @@ import net.folivo.trixnity.crypto.sign.SignService
 import net.folivo.trixnity.utils.retry
 import org.koin.core.Koin
 import org.koin.core.KoinApplication
-import org.koin.core.module.Module
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlin.jvm.JvmName
 import kotlin.time.Duration
 
 private val log = KotlinLogging.logger("net.folivo.trixnity.client.MatrixClient")
@@ -74,17 +71,9 @@ interface MatrixClient : AutoCloseable {
         LOCKED,
     }
 
-    /**
-     * If providerMetadata AND client ID is not null, this Login info is being handled as a login with the OAuth 2.0
-     * login API which is available since Matrix v1.15. For compatibility, these fields is set null by default.
-     */
     data class LoginInfo(
         val userId: UserId,
         val deviceId: String,
-        val accessToken: String,
-        val refreshToken: String?,
-        val providerMetadata: OAuth2ServerMetadata? = null,
-        val oauth2ClientId: String? = null
     )
 
     data class SoftLoginInfo(
@@ -131,552 +120,133 @@ private val coroutineExceptionHandler = CoroutineExceptionHandler { _, exception
     log.error(exception) { "There was an unexpected exception. This should never happen!!!" }
 }
 
-@Deprecated("use login with mediaStoreModuleFactory")
-@JvmName("loginDeprecatedMediaStoreFactory")
-@Suppress("DEPRECATION")
-suspend fun MatrixClient.Companion.login(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String? = null,
-    token: String? = null,
-    loginType: LoginType = LoginType.Password,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreFactory: suspend (LoginInfo) -> MediaStore,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> =
-    loginWith(
-        baseUrl = baseUrl,
-        repositoriesModuleFactory = repositoriesModuleFactory,
-        mediaStoreFactory = mediaStoreFactory,
-        getLoginInfo = { api ->
-            api.authentication.login(
-                identifier = identifier,
-                password = password,
-                token = token,
-                type = loginType,
-                deviceId = deviceId,
-                initialDeviceDisplayName = initialDeviceDisplayName,
-            ).map { login ->
-                LoginInfo(
-                    userId = login.userId,
-                    deviceId = login.deviceId,
-                    accessToken = login.accessToken,
-                    refreshToken = login.refreshToken,
-                )
-            }
-        },
-        configuration = configuration,
-        coroutineContext = coroutineContext,
-    )
 
-suspend fun MatrixClient.Companion.login(
+/**
+ * Creates a new instance of [MatrixClient]. It is possible to both create a new instance or load an instance from storage.
+ *
+ * @param baseUrl The base URL of the Matrix server.
+ * @param authProviderData The authentication provider data, or null if authentication data should be retrieved from storage.
+ *  You may also set this parameter if [MatrixClient.loginState] is [LOGGED_OUT_SOFT] to re-login with existing storage.
+ * @param coroutineContext The coroutine context for executing asynchronous operations, defaults to [Dispatchers.Default].
+ * @param configuration The configuration block for customizing the [MatrixClientConfiguration].
+ * @return A [Result] containing the created [MatrixClient] instance, or an error if creation fails.
+ */
+suspend fun MatrixClient.Companion.create(
     baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String? = null,
-    token: String? = null,
-    loginType: LoginType = LoginType.Password,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreModuleFactory: suspend (LoginInfo) -> Module,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> =
-    loginWith(
-        baseUrl = baseUrl,
-        repositoriesModuleFactory = repositoriesModuleFactory,
-        mediaStoreModuleFactory = mediaStoreModuleFactory,
-        getLoginInfo = { api ->
-            api.authentication.login(
-                identifier = identifier,
-                password = password,
-                token = token,
-                type = loginType,
-                deviceId = deviceId,
-                initialDeviceDisplayName = initialDeviceDisplayName,
-            ).map { login ->
-                LoginInfo(
-                    userId = login.userId,
-                    deviceId = login.deviceId,
-                    accessToken = login.accessToken,
-                    refreshToken = login.refreshToken,
-                )
-            }
-        },
-        configuration = configuration,
-        coroutineContext = coroutineContext,
-    )
-
-
-@Deprecated("use login with mediaStoreModule")
-@JvmName("loginDeprecatedMediaStore")
-@Suppress("DEPRECATION")
-suspend fun MatrixClient.Companion.login(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String? = null,
-    token: String? = null,
-    loginType: LoginType = LoginType.Password,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModule: Module,
-    mediaStore: MediaStore,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = login(
-    baseUrl = baseUrl,
-    identifier = identifier,
-    password = password,
-    token = token,
-    loginType = loginType,
-    deviceId = deviceId,
-    initialDeviceDisplayName = initialDeviceDisplayName,
-    repositoriesModuleFactory = { repositoriesModule },
-    mediaStoreFactory = { mediaStore },
-    configuration = configuration,
-    coroutineContext = coroutineContext,
-)
-
-suspend fun MatrixClient.Companion.login(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String? = null,
-    token: String? = null,
-    loginType: LoginType = LoginType.Password,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModule: Module,
-    mediaStoreModule: Module,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = login(
-    baseUrl = baseUrl,
-    identifier = identifier,
-    password = password,
-    token = token,
-    loginType = loginType,
-    deviceId = deviceId,
-    initialDeviceDisplayName = initialDeviceDisplayName,
-    repositoriesModuleFactory = { repositoriesModule },
-    mediaStoreModuleFactory = { mediaStoreModule },
-    configuration = configuration,
-    coroutineContext = coroutineContext,
-)
-
-@Deprecated("use loginWithPassword with mediaStoreModuleFactory")
-@JvmName("loginWithPasswordDeprecatedMediaStoreFactory")
-@Suppress("DEPRECATION")
-suspend fun MatrixClient.Companion.loginWithPassword(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreFactory: suspend (LoginInfo) -> MediaStore,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> =
-    login(
-        baseUrl = baseUrl,
-        identifier = identifier,
-        password = password,
-        token = null,
-        loginType = LoginType.Password,
-        deviceId = deviceId,
-        initialDeviceDisplayName = initialDeviceDisplayName,
-        repositoriesModuleFactory = repositoriesModuleFactory,
-        mediaStoreFactory = mediaStoreFactory,
-        configuration = configuration,
-        coroutineContext = coroutineContext,
-    )
-
-suspend fun MatrixClient.Companion.loginWithPassword(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreModuleFactory: suspend (LoginInfo) -> Module,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> =
-    login(
-        baseUrl = baseUrl,
-        identifier = identifier,
-        password = password,
-        token = null,
-        loginType = LoginType.Password,
-        deviceId = deviceId,
-        initialDeviceDisplayName = initialDeviceDisplayName,
-        repositoriesModuleFactory = repositoriesModuleFactory,
-        mediaStoreModuleFactory = mediaStoreModuleFactory,
-        configuration = configuration,
-        coroutineContext = coroutineContext,
-    )
-
-@Deprecated("use loginWithPassword with mediaStoreModule")
-@JvmName("loginWithPasswordDeprecatedMediaStore")
-@Suppress("DEPRECATION")
-suspend fun MatrixClient.Companion.loginWithPassword(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModule: Module,
-    mediaStore: MediaStore,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = loginWithPassword(
-    baseUrl = baseUrl,
-    identifier = identifier,
-    password = password,
-    deviceId = deviceId,
-    initialDeviceDisplayName = initialDeviceDisplayName,
-    repositoriesModuleFactory = { repositoriesModule },
-    mediaStoreFactory = { mediaStore },
-    configuration = configuration,
-    coroutineContext = coroutineContext,
-)
-
-suspend fun MatrixClient.Companion.loginWithPassword(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    password: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModule: Module,
-    mediaStoreModule: Module,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = loginWithPassword(
-    baseUrl = baseUrl,
-    identifier = identifier,
-    password = password,
-    deviceId = deviceId,
-    initialDeviceDisplayName = initialDeviceDisplayName,
-    repositoriesModuleFactory = { repositoriesModule },
-    mediaStoreModuleFactory = { mediaStoreModule },
-    configuration = configuration,
-    coroutineContext = coroutineContext,
-)
-
-@Deprecated("use loginWithToken with mediaStoreModuleFactory")
-@JvmName("loginWithTokenDeprecatedMediaStoreFactory")
-@Suppress("DEPRECATION")
-suspend fun MatrixClient.Companion.loginWithToken(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    token: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreFactory: suspend (LoginInfo) -> MediaStore,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> =
-    login(
-        baseUrl = baseUrl,
-        identifier = identifier,
-        password = null,
-        token = token,
-        loginType = LoginType.Token(),
-        deviceId = deviceId,
-        initialDeviceDisplayName = initialDeviceDisplayName,
-        repositoriesModuleFactory = repositoriesModuleFactory,
-        mediaStoreFactory = mediaStoreFactory,
-        configuration = configuration,
-        coroutineContext = coroutineContext,
-    )
-
-suspend fun MatrixClient.Companion.loginWithToken(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    token: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreModuleFactory: suspend (LoginInfo) -> Module,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> =
-    login(
-        baseUrl = baseUrl,
-        identifier = identifier,
-        password = null,
-        token = token,
-        loginType = LoginType.Token(),
-        deviceId = deviceId,
-        initialDeviceDisplayName = initialDeviceDisplayName,
-        repositoriesModuleFactory = repositoriesModuleFactory,
-        mediaStoreModuleFactory = mediaStoreModuleFactory,
-        configuration = configuration,
-        coroutineContext = coroutineContext,
-    )
-
-@Deprecated("use loginWithToken with mediaStoreModule")
-@JvmName("loginWithWithTokenDeprecatedMediaStore")
-@Suppress("DEPRECATION")
-suspend fun MatrixClient.Companion.loginWithToken(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    token: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModule: Module,
-    mediaStore: MediaStore,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = loginWithToken(
-    baseUrl = baseUrl,
-    identifier = identifier,
-    token = token,
-    deviceId = deviceId,
-    initialDeviceDisplayName = initialDeviceDisplayName,
-    repositoriesModuleFactory = { repositoriesModule },
-    mediaStoreFactory = { mediaStore },
-    configuration = configuration,
-    coroutineContext = coroutineContext,
-)
-
-suspend fun MatrixClient.Companion.loginWithToken(
-    baseUrl: Url,
-    identifier: IdentifierType? = null,
-    token: String,
-    deviceId: String? = null,
-    initialDeviceDisplayName: String? = null,
-    repositoriesModule: Module,
-    mediaStoreModule: Module,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = loginWithToken(
-    baseUrl = baseUrl,
-    identifier = identifier,
-    token = token,
-    deviceId = deviceId,
-    initialDeviceDisplayName = initialDeviceDisplayName,
-    repositoriesModuleFactory = { repositoriesModule },
-    mediaStoreModuleFactory = { mediaStoreModule },
-    configuration = configuration,
-    coroutineContext = coroutineContext,
-)
-
-@Deprecated("use loginWith with mediaStoreModuleFactory")
-@JvmName("loginWithDeprecatedMediaStoreFactory")
-suspend fun MatrixClient.Companion.loginWith(
-    baseUrl: Url,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreFactory: suspend (LoginInfo) -> MediaStore,
-    getLoginInfo: suspend (MatrixClientServerApiClient) -> Result<LoginInfo>,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = loginWith(
-    baseUrl = baseUrl,
-    repositoriesModuleFactory = repositoriesModuleFactory,
-    mediaStoreModuleFactory = {
-        val mediaStore = mediaStoreFactory(it)
-        module { single<MediaStore> { mediaStore } }
-    },
-    getLoginInfo = getLoginInfo,
-    coroutineContext = coroutineContext,
-    configuration = configuration,
-)
-
-suspend fun MatrixClient.Companion.loginWith(
-    baseUrl: Url,
-    repositoriesModuleFactory: suspend (LoginInfo) -> Module,
-    mediaStoreModuleFactory: suspend (LoginInfo) -> Module,
-    getLoginInfo: suspend (MatrixClientServerApiClient) -> Result<LoginInfo>,
+    authProviderData: MatrixClientAuthProviderData?,
     coroutineContext: CoroutineContext = Dispatchers.Default,
     configuration: MatrixClientConfiguration.() -> Unit = {},
 ): Result<MatrixClient> = kotlin.runCatching {
     val config = MatrixClientConfiguration().apply(configuration)
     val finalCoroutineContext = (config.name?.let { CoroutineName(it) } ?: EmptyCoroutineContext) + coroutineContext
 
-    val loginInfo = config.matrixClientServerApiClientFactory.create(
-        baseUrl = baseUrl,
-        httpClientEngine = config.httpClientEngine,
-        httpClientConfig = config.httpClientConfig,
-    ).use { loginApi ->
-        getLoginInfo(loginApi).getOrThrow()
-    }
-
-    val isOAuth2Login = loginInfo.providerMetadata != null && loginInfo.oauth2ClientId != null
-    log.trace { "Create base API client for MatrixClient '${loginInfo.userId}' (providerMetadata=${loginInfo.providerMetadata}, oauth2ClientId=${loginInfo.oauth2ClientId})" }
-    val oauth2ClientId = if (isOAuth2Login) loginInfo.oauth2ClientId else null
-    val (displayName, avatarUrl) = config.matrixClientServerApiClientFactory.create(
-        baseUrl = baseUrl,
-        authProvider = when (isOAuth2Login) {
-            false -> MatrixAuthProvider.classicInMemory(loginInfo.accessToken, loginInfo.refreshToken)
-            true -> MatrixAuthProvider.oauth2InMemory(
-                loginInfo.accessToken,
-                loginInfo.refreshToken,
-                loginInfo.providerMetadata,
-                loginInfo.oauth2ClientId
-            )
-        },
-        httpClientEngine = config.httpClientEngine,
-        httpClientConfig = config.httpClientConfig,
-        coroutineContext = finalCoroutineContext,
-    ).use { loginApi ->
-        loginApi.user.getProfile(loginInfo.userId).getOrThrow()
-    }
-
-    val mediaStoreModule = mediaStoreModuleFactory(loginInfo)
-    val repositoriesModule = repositoriesModuleFactory(loginInfo)
-
-    val koinApplication = initMatrixClientKoinApplication(
-        repositoriesModule = repositoriesModule,
-        mediaStoreModule = mediaStoreModule,
+    val koinApplication = initMatrixClientDi(
         coroutineContext = finalCoroutineContext,
         config = config
     )
     val di = koinApplication.koin
 
-    val accountStore = di.get<AccountStore>()
+    val authenticationStore = di.get<AuthenticationStore>()
 
-    accountStore.updateAccount {
-        Account(
-            olmPickleKey = null,
-            baseUrl = baseUrl.toString(),
-            accessToken = loginInfo.accessToken,
-            refreshToken = loginInfo.refreshToken,
-            userId = loginInfo.userId,
-            deviceId = loginInfo.deviceId,
-            displayName = displayName,
-            avatarUrl = avatarUrl,
-            backgroundFilterId = null,
-            filterId = null,
-            syncBatchToken = null,
-            isLocked = false,
-            oauth2ClientId = oauth2ClientId,
-            oauth2Login = isOAuth2Login
-        )
+    val authProviderFactory =
+        if (authProviderData == null) {
+            val authentication =
+                checkNotNull(authenticationStore.getAuthentication()) { "No stored authProviderData found." }
+            requireNotNull(
+                di.getAll<MatrixClientAuthProviderFactory>()
+                    .find { it.id == authentication.providerId }) {
+                "authProviderId ${authentication.providerId} is not supported. " +
+                        "Supported types: ${di.getAll<MatrixClientAuthProviderFactory>().map { it.id }}"
+            }
+        } else {
+            authenticationStore.updateAuthentication { it?.copy(logoutInfo = null) }
+            // FIXME migrate access tokens
+            requireNotNull(
+                di.getAll<MatrixClientAuthProviderFactory>()
+                    .find { it.supports == authProviderData::class }) {
+                "authProviderData of type ${authProviderData::class} is not supported. " +
+                        "Supported types: ${di.getAll<MatrixClientAuthProviderFactory>().map { it.supports }}"
+            }
+        }
+
+    val authProvider = authProviderFactory.create(
+        baseUrl = baseUrl,
+        store = AuthenticationStoreClientAuthProviderStore(authProviderFactory.id, authenticationStore),
+        onLogout = { onLogout(it, authenticationStore) },
+        httpClientEngine = config.httpClientEngine,
+        httpClientConfig = config.httpClientConfig
+    )
+    val storedAuthProviderData = authProvider.getData()
+
+    if (authProviderData != null) {
+        if (storedAuthProviderData != null && (storedAuthProviderData.userId != authProviderData.userId || storedAuthProviderData.deviceId != authProviderData.deviceId)) {
+            throw IllegalArgumentException(
+                "authProviderData userId (${authProviderData.userId}) and deviceId (${authProviderData.deviceId}) " +
+                        "must match stored authProviderData userId (${storedAuthProviderData.userId}) and deviceId (${storedAuthProviderData.deviceId}). "
+            )
+        }
+        @Suppress("UNCHECKED_CAST")
+        authProvider as MatrixClientAuthProvider<MatrixClientAuthProviderData>
+        authProvider.setData(authProviderData)
+    }
+    val finalAuthProviderData = authProviderData
+        ?: checkNotNull(storedAuthProviderData) { "authProviderData must not be null when storage is empty" }
+
+    val accountStore = di.get<AccountStore>()
+    if (accountStore.getAccount() == null) {
+        val (displayName, avatarUrl) = config.matrixClientServerApiClientFactory.create(
+            baseUrl = baseUrl,
+            authProvider = authProvider,
+            httpClientEngine = config.httpClientEngine,
+            httpClientConfig = config.httpClientConfig,
+            coroutineContext = finalCoroutineContext,
+        ).use { loginApi ->
+            loginApi.user.getProfile(finalAuthProviderData.userId).getOrThrow()
+        }
+
+        accountStore.updateAccount {
+            Account(
+                olmPickleKey = null,
+                baseUrl = baseUrl.toString(),
+                displayName = displayName,
+                avatarUrl = avatarUrl,
+                backgroundFilterId = null,
+                filterId = null,
+                syncBatchToken = null,
+            )
+        }
     }
 
-    koinApplication.createMatrixClient(
+    val finalDi = koinApplication.finalize(
         baseUrl = baseUrl,
-        userId = loginInfo.userId,
-        deviceId = loginInfo.deviceId,
-        olmPickleKey = null,
-        json = di.get(),
-        eventContentSerializerMappings = di.get(),
-        accountStore = accountStore,
-        olmCryptoStore = di.get(),
+        authProvider = authProvider,
+        userId = finalAuthProviderData.userId,
+        deviceId = finalAuthProviderData.deviceId,
         coroutineContext = finalCoroutineContext,
-        providerMetadata = loginInfo.providerMetadata,
         config = config
-    ) { matrixClient ->
-        val keyStore = di.get<KeyStore>()
+    )
 
-        val selfSignedDeviceKeys = di.get<SignService>().getSelfSignedDeviceKeys()
+    val keyStore = di.get<KeyStore>()
+
+    val selfSignedDeviceKeys = di.get<SignService>().getSelfSignedDeviceKeys()
+    val verificationComplete = selfSignedDeviceKeys.signed.keys.all {
+        keyStore.getKeyVerificationState(it) is KeyVerificationState.Verified
+    }
+    if (!verificationComplete) {
+        finalDi.get<MatrixClientServerApiClient>().key.setKeys(deviceKeys = selfSignedDeviceKeys).getOrThrow()
         selfSignedDeviceKeys.signed.keys.forEach {
             keyStore.saveKeyVerificationState(it, KeyVerificationState.Verified(it.value.value))
         }
-        matrixClient.api.key.setKeys(deviceKeys = selfSignedDeviceKeys).getOrThrow()
-        keyStore.updateOutdatedKeys { it + loginInfo.userId }
-        matrixClient.also {
-            log.trace { "finished creating MatrixClient" }
-        }
+        keyStore.updateOutdatedKeys { it + finalAuthProviderData.userId }
     }
+
+    log.trace { "finished create MatrixClient" }
+    MatrixClientImpl(baseUrl, finalDi)
 }
 
-suspend fun MatrixClient.Companion.loginWith(
-    baseUrl: Url,
-    repositoriesModule: Module,
-    mediaStoreModule: Module,
-    getLoginInfo: suspend (MatrixClientServerApiClient) -> Result<LoginInfo>,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient> = loginWith(
-    baseUrl = baseUrl,
-    repositoriesModuleFactory = { repositoriesModule },
-    mediaStoreModuleFactory = { mediaStoreModule },
-    getLoginInfo = getLoginInfo,
-    configuration = configuration,
-    coroutineContext = coroutineContext,
-)
-
-@Deprecated("use loginWithToken with mediaStoreModule")
-@JvmName("fromStoreDeprecatedMediaStore")
-suspend fun MatrixClient.Companion.fromStore(
-    repositoriesModule: Module,
-    mediaStore: MediaStore,
-    onSoftLogin: (suspend () -> SoftLoginInfo)? = null,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient?> =
-    fromStore(
-        repositoriesModule = repositoriesModule,
-        mediaStoreModule = module { single<MediaStore> { mediaStore } },
-        onSoftLogin = onSoftLogin,
-        coroutineContext = coroutineContext,
-        configuration = configuration,
-    )
-
-suspend fun MatrixClient.Companion.fromStore(
-    repositoriesModule: Module,
-    mediaStoreModule: Module,
-    onSoftLogin: (suspend () -> SoftLoginInfo)? = null,
-    coroutineContext: CoroutineContext = Dispatchers.Default,
-    providerMetadata: OAuth2ServerMetadata? = null,
-    configuration: MatrixClientConfiguration.() -> Unit = {},
-): Result<MatrixClient?> = kotlin.runCatching {
-    val config = MatrixClientConfiguration().apply(configuration)
-
-    val koinApplication = initMatrixClientKoinApplication(
-        repositoriesModule = repositoriesModule,
-        mediaStoreModule = mediaStoreModule,
-        coroutineContext = coroutineContext,
-        config = config
-    )
-    val di = koinApplication.koin
-
-    val accountStore = di.get<AccountStore>()
-    val olmCryptoStore = di.get<OlmCryptoStore>()
-
-    val account = accountStore.getAccount() ?: return@runCatching null
-    if (olmCryptoStore.getOlmAccount() == null) return@runCatching null
-
-    koinApplication.createMatrixClient(
-        baseUrl = Url(account.baseUrl),
-        userId = account.userId,
-        deviceId = account.deviceId,
-        olmPickleKey = account.olmPickleKey,
-        json = di.get(),
-        eventContentSerializerMappings = di.get(),
-        accountStore = accountStore,
-        olmCryptoStore = olmCryptoStore,
-        config = config,
-        coroutineContext = coroutineContext,
-        providerMetadata = providerMetadata,
-    ) { matrixClient ->
-        val accessToken = account.accessToken ?: onSoftLogin?.let {
-            val (identifier, password, token, loginType) = onSoftLogin()
-            matrixClient.api.authentication.login(
-                identifier = identifier,
-                password = password,
-                token = token,
-                type = loginType,
-                deviceId = account.deviceId,
-            ).getOrThrow().accessToken
-                .also { accountStore.updateAccount { account -> account?.copy(accessToken = it) } }
-        }
-        if (accessToken != null) matrixClient
-        else null
-    }
-}
-
-private suspend fun initMatrixClientKoinApplication(
-    repositoriesModule: Module,
-    mediaStoreModule: Module,
+private suspend fun initMatrixClientDi(
     coroutineContext: CoroutineContext,
-    config: MatrixClientConfiguration
+    config: MatrixClientConfiguration,
 ): KoinApplication {
     val coroutineScope =
         CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]) + coroutineExceptionHandler)
@@ -686,80 +256,43 @@ private suspend fun initMatrixClientKoinApplication(
             single { coroutineScope }
             single { config }
         })
-        modules(repositoriesModule)
-        modules(mediaStoreModule)
-        @Suppress("DEPRECATION")
-        modules(config.modules ?: config.modulesFactory?.invoke() ?: config.modulesFactories.map { it.invoke() })
+        modules(config.modulesFactories.map { it.invoke() })
     }
 
-    koinApplication.koin.getAll<RepositoryMigration>()
-        .forEach { it.run() }
-
+    koinApplication.koin.getAll<RepositoryMigration>().forEach { it.run() }
     val di = koinApplication.koin
     val rootStore = di.get<RootStore>()
     rootStore.init(di.get())
+
     return koinApplication
 }
 
-private suspend fun <T : MatrixClient?> KoinApplication.createMatrixClient(
+private suspend fun KoinApplication.finalize(
     baseUrl: Url,
+    authProvider: MatrixClientAuthProvider<*>,
     userId: UserId,
     deviceId: String,
-    olmPickleKey: String?,
-    json: Json,
-    eventContentSerializerMappings: EventContentSerializerMappings,
-    accountStore: AccountStore,
-    olmCryptoStore: OlmCryptoStore,
     config: MatrixClientConfiguration,
     coroutineContext: CoroutineContext,
-    providerMetadata: OAuth2ServerMetadata? = null,
-    doFinally: suspend (MatrixClient) -> T,
-): T {
+): Koin {
+    val accountStore = koin.get<AccountStore>()
     val api = config.matrixClientServerApiClientFactory.create(
         baseUrl = baseUrl,
-        authProvider = run {
-            val store = AccountStoreBearerAccessTokenStore(accountStore)
-            val bearerTokens = store.getBearerTokens()
-            log.debug { "Initializing auth provider of MatrixClient '$userId' (oauth2Login=${bearerTokens?.oauth2Login}, oauth2ClientId=${bearerTokens?.oauth2ClientId})" }
-            if (bearerTokens?.oauth2Login ?: false) {
-                val providerMetadata = providerMetadata
-                    ?: config.matrixClientServerApiClientFactory.create(baseUrl).use {
-                        it.authentication.getOAuth2ServerMetadata()
-                    }.getOrThrow()
-
-                MatrixAuthProvider.oauth2(
-                    store,
-                    providerMetadata,
-                    requireNotNull(bearerTokens.oauth2ClientId)
-                ) {
-                    onLogout(it, accountStore)
-                }
-            } else {
-                MatrixAuthProvider.classic(AccountStoreBearerAccessTokenStore(accountStore)) {
-                    onLogout(it, accountStore)
-                }
-            }
-        },
+        authProvider = authProvider,
         httpClientEngine = config.httpClientEngine,
         httpClientConfig = config.httpClientConfig,
-        json = json,
-        eventContentSerializerMappings = eventContentSerializerMappings,
-        syncBatchTokenStore = object : SyncBatchTokenStore {
-            override suspend fun getSyncBatchToken(): String? =
-                accountStore.getAccount()?.syncBatchToken
-
-            override suspend fun setSyncBatchToken(token: String) {
-                accountStore.updateAccount { if (it?.accessToken != null) it.copy(syncBatchToken = token) else it }
-            }
-        },
+        json = koin.get<Json>(),
+        eventContentSerializerMappings = koin.get<EventContentSerializerMappings>(),
+        syncBatchTokenStore = AccountStoreSyncBatchTokenStore(accountStore),
         syncErrorDelayConfig = config.syncErrorDelayConfig,
         coroutineContext = coroutineContext,
     )
 
     val driver = koin.get<CryptoDriver>()
 
-    val pickleKey = driver.key.pickleKey(olmPickleKey)
+    val pickleKey = driver.key.pickleKey(accountStore.getAccount()?.olmPickleKey)
 
+    val olmCryptoStore = koin.get<OlmCryptoStore>()
     val (signingKey, identityKey) = (olmCryptoStore.getOlmAccount()
         ?.let { driver.olm.account.fromPickle(it, pickleKey) }
         ?: driver.olm.account())
@@ -779,57 +312,43 @@ private suspend fun <T : MatrixClient?> KoinApplication.createMatrixClient(
         single<MatrixClientServerApiClient> { api }
         single { CurrentSyncState(api.sync.currentSyncState) }
     })
-    val matrixClient = MatrixClientImpl(baseUrl, koin)
-    try {
-        return doFinally(matrixClient)
-    } catch (e: Exception) {
-        matrixClient.logout()
-        matrixClient.deleteAll()
-        matrixClient.close()
-        throw e
+    return koin
+}
+
+private class AuthenticationStoreClientAuthProviderStore(
+    private val id: String,
+    private val store: AuthenticationStore,
+) : MatrixClientAuthProviderStore {
+    override suspend fun getAuthData(): String? = store.getAuthentication()?.providerData
+    override suspend fun setAuthData(authData: String) = store.updateAuthentication {
+        it?.copy(providerData = authData)
+            ?: Authentication(
+                providerId = id,
+                providerData = authData,
+                logoutInfo = null,
+            )
     }
 }
 
-private class AccountStoreBearerAccessTokenStore(
-    private val accountStore: AccountStore
-) : BearerTokensStore {
-    override suspend fun getBearerTokens(): BearerTokens? {
-        val currentAccount = accountStore.getAccount()
-        return if (currentAccount?.accessToken != null)
-            BearerTokens(
-                accessToken = currentAccount.accessToken,
-                refreshToken = currentAccount.refreshToken,
-                oauth2Login = currentAccount.oauth2Login,
-                oauth2ClientId = currentAccount.oauth2ClientId,
-            )
-        else null
-    }
+private class AccountStoreSyncBatchTokenStore(
+    private val store: AccountStore,
+) : SyncBatchTokenStore {
+    override suspend fun getSyncBatchToken(): String? =
+        store.getAccount()?.syncBatchToken
 
-    override suspend fun setBearerTokens(bearerTokens: BearerTokens) {
-        accountStore.updateAccount {
-            it?.copy(
-                accessToken = bearerTokens.accessToken,
-                refreshToken = bearerTokens.refreshToken,
-                oauth2Login = bearerTokens.oauth2Login,
-                oauth2ClientId = bearerTokens.oauth2ClientId
-            )
-        }
+    override suspend fun setSyncBatchToken(token: String) {
+        store.updateAccount { it?.copy(syncBatchToken = token) }
     }
 }
 
 private suspend fun onLogout(
     logoutInfo: LogoutInfo,
-    accountStore: AccountStore
+    authenticationStore: AuthenticationStore,
 ) {
     log.debug { "This device has been logged out ($logoutInfo)." }
     withContext(NonCancellable) {
-        accountStore.updateAccount {
-            it?.copy(
-                accessToken = if (logoutInfo.isLocked) it.accessToken else null,
-                refreshToken = if (logoutInfo.isLocked) it.refreshToken else null,
-                syncBatchToken = if (logoutInfo.isSoft) it.syncBatchToken else null,
-                isLocked = logoutInfo.isLocked
-            )
+        authenticationStore.updateAuthentication {
+            it?.copy(logoutInfo = logoutInfo)
         }
     }
 }
@@ -840,6 +359,7 @@ class MatrixClientImpl internal constructor(
 ) : MatrixClient {
     private val coroutineScope: CoroutineScope = di.get()
     private val rootStore: RootStore = di.get()
+    private val authenticationStore: AuthenticationStore = di.get()
     private val accountStore: AccountStore = di.get()
     private val mediaStore: MediaStore = di.get()
     private val mediaCacheMappingStore: MediaCacheMappingStore = di.get()
@@ -869,11 +389,12 @@ class MatrixClientImpl internal constructor(
             .stateIn(coroutineScope, Eagerly, true)
 
     override val loginState: StateFlow<LoginState?> =
-        accountStore.getAccountAsFlow().map { account ->
+        authenticationStore.getAuthenticationAsFlow().map { authentication ->
+            val logoutInfo = authentication?.logoutInfo
             when {
-                account?.isLocked == true -> LOCKED
-                account?.accessToken != null -> LOGGED_IN
-                account?.syncBatchToken != null -> LOGGED_OUT_SOFT
+                logoutInfo == null -> LOGGED_IN
+                logoutInfo.isSoft -> LOGGED_OUT_SOFT
+                logoutInfo.isLocked -> LOCKED
                 else -> LOGGED_OUT
             }
         }.stateIn(coroutineScope, Eagerly, null)
@@ -908,7 +429,7 @@ class MatrixClientImpl internal constructor(
                         LOCKED -> {
                             log.info { "account is locked - waiting for successful sync for unlocking" }
                             api.sync.subscribeAsFlow(ClientEventEmitter.Priority.FIRST).first()
-                            accountStore.updateAccount { it?.copy(isLocked = false) }
+                            authenticationStore.updateAuthentication { it?.copy(logoutInfo = null) }
                             log.info { "account unlocked" }
                         }
 

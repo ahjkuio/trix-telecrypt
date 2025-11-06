@@ -13,7 +13,7 @@ import net.folivo.trixnity.client.mocks.RepositoryTransactionManagerMock
 import net.folivo.trixnity.client.store.*
 import net.folivo.trixnity.client.store.cache.ObservableCacheStatisticCollector
 import net.folivo.trixnity.client.store.repository.*
-import net.folivo.trixnity.clientserverapi.client.MatrixAuthProvider
+import net.folivo.trixnity.clientserverapi.client.MatrixClientAuthProvider
 import net.folivo.trixnity.clientserverapi.client.MatrixClientServerApiClientImpl
 import net.folivo.trixnity.clientserverapi.client.SyncBatchTokenStore
 import net.folivo.trixnity.clientserverapi.client.classicInMemory
@@ -59,7 +59,7 @@ fun TrixnityBaseTest.mockMatrixClientServerApiClient(
             contentMappings,
             portableConfig = config
         ),
-        authProvider = MatrixAuthProvider.classicInMemory("accessToken"),
+        authProvider = MatrixClientAuthProvider.classicInMemory("accessToken"),
         syncBatchTokenStore = syncBatchTokenStore,
         coroutineContext = testScope.backgroundScope.coroutineContext,
     )

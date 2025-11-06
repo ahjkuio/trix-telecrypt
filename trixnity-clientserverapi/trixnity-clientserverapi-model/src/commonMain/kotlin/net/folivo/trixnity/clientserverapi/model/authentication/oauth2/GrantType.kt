@@ -1,4 +1,4 @@
-package net.folivo.trixnity.clientserverapi.model.authentication
+package net.folivo.trixnity.clientserverapi.model.authentication.oauth2
 
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -8,19 +8,6 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
-
-object GrantTypeSerializer : KSerializer<GrantType> {
-    @OptIn(InternalSerializationApi::class)
-    override val descriptor: SerialDescriptor = buildSerialDescriptor("GrantType", PrimitiveKind.STRING)
-
-    override fun deserialize(decoder: Decoder): GrantType = when (val value = decoder.decodeString().lowercase()) {
-        GrantType.AuthorizationCode.value -> GrantType.AuthorizationCode
-        GrantType.RefreshToken.value -> GrantType.RefreshToken
-        else -> GrantType.Unknown(value)
-    }
-
-    override fun serialize(encoder: Encoder, value: GrantType) = encoder.encodeString(value.value)
-}
 
 
 @Serializable(with = GrantTypeSerializer::class)
@@ -36,4 +23,17 @@ sealed interface GrantType {
     }
 
     data class Unknown(override val value: String) : GrantType
+}
+
+object GrantTypeSerializer : KSerializer<GrantType> {
+    @OptIn(InternalSerializationApi::class)
+    override val descriptor: SerialDescriptor = buildSerialDescriptor("GrantType", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): GrantType = when (val value = decoder.decodeString().lowercase()) {
+        GrantType.AuthorizationCode.value -> GrantType.AuthorizationCode
+        GrantType.RefreshToken.value -> GrantType.RefreshToken
+        else -> GrantType.Unknown(value)
+    }
+
+    override fun serialize(encoder: Encoder, value: GrantType) = encoder.encodeString(value.value)
 }

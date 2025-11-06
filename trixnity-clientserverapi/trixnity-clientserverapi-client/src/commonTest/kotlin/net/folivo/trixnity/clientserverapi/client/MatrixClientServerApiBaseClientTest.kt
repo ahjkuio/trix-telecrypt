@@ -22,12 +22,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import net.folivo.trixnity.clientserverapi.client.oauth2.OAuth2ErrorException
+import net.folivo.trixnity.clientserverapi.client.oauth2.oauth2InMemory
 import net.folivo.trixnity.clientserverapi.model.authentication.IdentifierType
-import net.folivo.trixnity.clientserverapi.model.authentication.CodeChallengeMethod
-import net.folivo.trixnity.clientserverapi.model.authentication.GrantType
-import net.folivo.trixnity.clientserverapi.model.authentication.OAuth2ErrorException
-import net.folivo.trixnity.clientserverapi.model.authentication.OAuth2ServerMetadata
-import net.folivo.trixnity.clientserverapi.model.authentication.ResponseType
+import net.folivo.trixnity.clientserverapi.model.authentication.oauth2.*
 import net.folivo.trixnity.clientserverapi.model.uia.AuthenticationRequest
 import net.folivo.trixnity.clientserverapi.model.uia.AuthenticationType
 import net.folivo.trixnity.clientserverapi.model.uia.MatrixUIAEndpoint
@@ -49,7 +47,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
 
     private val json = createMatrixEventJson()
     private val mappings = createDefaultEventContentSerializerMappings()
-    private val authProvider = MatrixAuthProvider.classicInMemory("access")
+    private val authProvider = MatrixClientAuthProvider.classicInMemory("access")
 
     @Serializable
     @Resource("/path/{pathParam}")
@@ -162,7 +160,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
 
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classic(testTokenStore),
+            authProvider = MatrixClientAuthProvider.classic(testTokenStore),
             httpClientEngine = scopedMockEngine(false) {
                 addHandler { request ->
                     request.headers[HttpHeaders.Authorization] shouldBe null
@@ -193,7 +191,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
 
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classic(testTokenStore),
+            authProvider = MatrixClientAuthProvider.classic(testTokenStore),
             httpClientEngine = scopedMockEngine(false) {
                 addHandler { request ->
                     if (request.headers[HttpHeaders.Authorization] == "Bearer access") {
@@ -227,7 +225,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
 
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classic(testTokenStore),
+            authProvider = MatrixClientAuthProvider.classic(testTokenStore),
             httpClientEngine = scopedMockEngine {
                 addHandler { request ->
                     request.headers[HttpHeaders.Authorization] shouldBe null
@@ -262,24 +260,24 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
     @Test
     @OptIn(MSC4191::class)
     fun `OAuth 2 - should refresh token`() = runTest {
-        val exampleServerMetadata = OAuth2ServerMetadata(
+        val exampleServerMetadata = ServerMetadata(
             issuer = Url("https://auth.matrix.host"),
             authorizationEndpoint = Url("https://matrix.host/_oauth2/authorize"),
             registrationEndpoint = Url("https://matrix.host/_oauth2/registration"),
             revocationEndpoint = Url("https://matrix.host/_oauth2/revoke"),
             tokenEndpoint = Url("https://matrix.host/_oauth2/token"),
-            codeChallengeMethodsSupported = listOf(CodeChallengeMethod.S256),
-            responseTypesSupported = listOf(ResponseType.Code),
-            responseModesSupported = listOf(OAuth2ServerMetadata.ResponseMode.Query),
-            promptValuesSupported = listOf(OAuth2ServerMetadata.PromptValue.Consent),
-            grantTypesSupported = listOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
+            codeChallengeMethodsSupported = setOf(CodeChallengeMethod.S256),
+            responseTypesSupported = setOf(ResponseType.Code),
+            responseModesSupported = setOf(ResponseMode.Query),
+            promptValuesSupported = setOf(PromptValue.Create),
+            grantTypesSupported = setOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
         )
 
         var refreshCalled = false
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.oauth2InMemory(
+            authProvider = MatrixClientAuthProvider.oauth2InMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh_token",
                 serverMetadata = exampleServerMetadata,
@@ -359,7 +357,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -429,24 +427,24 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
     @Test
     @OptIn(MSC4191::class)
     fun `OAuth 2 - should refresh token and logout`() = runTest {
-        val exampleServerMetadata = OAuth2ServerMetadata(
+        val exampleServerMetadata = ServerMetadata(
             issuer = Url("https://auth.matrix.host"),
             authorizationEndpoint = Url("https://matrix.host/_oauth2/authorize"),
             registrationEndpoint = Url("https://matrix.host/_oauth2/registration"),
             revocationEndpoint = Url("https://matrix.host/_oauth2/revoke"),
             tokenEndpoint = Url("https://matrix.host/_oauth2/token"),
-            codeChallengeMethodsSupported = listOf(CodeChallengeMethod.S256),
-            responseTypesSupported = listOf(ResponseType.Code),
-            responseModesSupported = listOf(OAuth2ServerMetadata.ResponseMode.Query),
-            promptValuesSupported = listOf(OAuth2ServerMetadata.PromptValue.Consent),
-            grantTypesSupported = listOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
+            codeChallengeMethodsSupported = setOf(CodeChallengeMethod.S256),
+            responseTypesSupported = setOf(ResponseType.Code),
+            responseModesSupported = setOf(ResponseMode.Query),
+            promptValuesSupported = setOf(PromptValue.Create),
+            grantTypesSupported = setOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
         )
 
         var refreshCalled = false
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.oauth2InMemory(
+            authProvider = MatrixClientAuthProvider.oauth2InMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 serverMetadata = exampleServerMetadata,
@@ -516,7 +514,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -587,24 +585,24 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
     @Test
     @OptIn(MSC4191::class)
     fun `OAuth 2 - should refresh token and not logout`() = runTest {
-        val exampleServerMetadata = OAuth2ServerMetadata(
+        val exampleServerMetadata = ServerMetadata(
             issuer = Url("https://auth.matrix.host"),
             authorizationEndpoint = Url("https://matrix.host/_oauth2/authorize"),
             registrationEndpoint = Url("https://matrix.host/_oauth2/registration"),
             revocationEndpoint = Url("https://matrix.host/_oauth2/revoke"),
             tokenEndpoint = Url("https://matrix.host/_oauth2/token"),
-            codeChallengeMethodsSupported = listOf(CodeChallengeMethod.S256),
-            responseTypesSupported = listOf(ResponseType.Code),
-            responseModesSupported = listOf(OAuth2ServerMetadata.ResponseMode.Query),
-            promptValuesSupported = listOf(OAuth2ServerMetadata.PromptValue.Consent),
-            grantTypesSupported = listOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
+            codeChallengeMethodsSupported = setOf(CodeChallengeMethod.S256),
+            responseTypesSupported = setOf(ResponseType.Code),
+            responseModesSupported = setOf(ResponseMode.Query),
+            promptValuesSupported = setOf(PromptValue.Create),
+            grantTypesSupported = setOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
         )
 
         var refreshCalled = false
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.oauth2InMemory(
+            authProvider = MatrixClientAuthProvider.oauth2InMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 serverMetadata = exampleServerMetadata,
@@ -671,7 +669,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -732,24 +730,24 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
     @Test
     @OptIn(MSC4191::class)
     fun `OAuth 2 - should refresh token with old refresh token`() = runTest {
-        val exampleServerMetadata = OAuth2ServerMetadata(
+        val exampleServerMetadata = ServerMetadata(
             issuer = Url("https://auth.matrix.host"),
             authorizationEndpoint = Url("https://matrix.host/_oauth2/authorize"),
             registrationEndpoint = Url("https://matrix.host/_oauth2/registration"),
             revocationEndpoint = Url("https://matrix.host/_oauth2/revoke"),
             tokenEndpoint = Url("https://matrix.host/_oauth2/token"),
-            codeChallengeMethodsSupported = listOf(CodeChallengeMethod.S256),
-            responseTypesSupported = listOf(ResponseType.Code),
-            responseModesSupported = listOf(OAuth2ServerMetadata.ResponseMode.Query),
-            promptValuesSupported = listOf(OAuth2ServerMetadata.PromptValue.Consent),
-            grantTypesSupported = listOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
+            codeChallengeMethodsSupported = setOf(CodeChallengeMethod.S256),
+            responseTypesSupported = setOf(ResponseType.Code),
+            responseModesSupported = setOf(ResponseMode.Query),
+            promptValuesSupported = setOf(PromptValue.Create),
+            grantTypesSupported = setOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
         )
 
         var refreshCalled = 0
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.oauth2InMemory(
+            authProvider = MatrixClientAuthProvider.oauth2InMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 serverMetadata = exampleServerMetadata,
@@ -900,7 +898,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -1014,7 +1012,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var refreshCount = 0
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -1097,17 +1095,17 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
     @Test
     @OptIn(MSC4191::class)
     fun `OAuth 2 - should refresh token with parallel requests and rethrow exceptions`() = runTest {
-        val exampleServerMetadata = OAuth2ServerMetadata(
+        val exampleServerMetadata = ServerMetadata(
             issuer = Url("https://auth.matrix.host"),
             authorizationEndpoint = Url("https://matrix.host/_oauth2/authorize"),
             registrationEndpoint = Url("https://matrix.host/_oauth2/registration"),
             revocationEndpoint = Url("https://matrix.host/_oauth2/revoke"),
             tokenEndpoint = Url("https://matrix.host/_oauth2/token"),
-            codeChallengeMethodsSupported = listOf(CodeChallengeMethod.S256),
-            responseTypesSupported = listOf(ResponseType.Code),
-            responseModesSupported = listOf(OAuth2ServerMetadata.ResponseMode.Query),
-            promptValuesSupported = listOf(OAuth2ServerMetadata.PromptValue.Consent),
-            grantTypesSupported = listOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
+            codeChallengeMethodsSupported = setOf(CodeChallengeMethod.S256),
+            responseTypesSupported = setOf(ResponseType.Code),
+            responseModesSupported = setOf(ResponseMode.Query),
+            promptValuesSupported = setOf(PromptValue.Create),
+            grantTypesSupported = setOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
         )
 
         val refreshCalled = MutableStateFlow(false)
@@ -1116,7 +1114,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var refreshCount = 0
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider =  MatrixAuthProvider.oauth2InMemory(
+            authProvider = MatrixClientAuthProvider.oauth2InMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 serverMetadata = exampleServerMetadata,
@@ -1197,7 +1195,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var refreshCount = 0
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -1270,17 +1268,17 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
     @Test
     @OptIn(MSC4191::class)
     fun `OAuth 2 - should refresh token with parallel requests and handle request abort`() = runTest {
-        val exampleServerMetadata = OAuth2ServerMetadata(
+        val exampleServerMetadata = ServerMetadata(
             issuer = Url("https://auth.matrix.host"),
             authorizationEndpoint = Url("https://matrix.host/_oauth2/authorize"),
             registrationEndpoint = Url("https://matrix.host/_oauth2/registration"),
             revocationEndpoint = Url("https://matrix.host/_oauth2/revoke"),
             tokenEndpoint = Url("https://matrix.host/_oauth2/token"),
-            codeChallengeMethodsSupported = listOf(CodeChallengeMethod.S256),
-            responseTypesSupported = listOf(ResponseType.Code),
-            responseModesSupported = listOf(OAuth2ServerMetadata.ResponseMode.Query),
-            promptValuesSupported = listOf(OAuth2ServerMetadata.PromptValue.Consent),
-            grantTypesSupported = listOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
+            codeChallengeMethodsSupported = setOf(CodeChallengeMethod.S256),
+            responseTypesSupported = setOf(ResponseType.Code),
+            responseModesSupported = setOf(ResponseMode.Query),
+            promptValuesSupported = setOf(PromptValue.Create),
+            grantTypesSupported = setOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
         )
 
         val refreshCalled = MutableStateFlow(false)
@@ -1289,7 +1287,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var refreshCount = 0
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.oauth2InMemory(
+            authProvider = MatrixClientAuthProvider.oauth2InMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 serverMetadata = exampleServerMetadata,
@@ -1400,7 +1398,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var refreshCount = 0
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -1500,7 +1498,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory("access") { onLogout = it },
+            authProvider = MatrixClientAuthProvider.classicInMemory("access") { onLogout = it },
             httpClientEngine = scopedMockEngine {
                 addHandler {
                     respond(
@@ -1534,7 +1532,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory("access") { onLogout = it },
+            authProvider = MatrixClientAuthProvider.classicInMemory("access") { onLogout = it },
             httpClientEngine = scopedMockEngine {
                 addHandler {
                     respond(
@@ -1568,7 +1566,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory(
+            authProvider = MatrixClientAuthProvider.classicInMemory(
                 accessToken = "access_old",
                 refreshToken = "refresh",
                 onLogout = { onLogout = it },
@@ -1687,7 +1685,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory("access") { onLogout = it },
+            authProvider = MatrixClientAuthProvider.classicInMemory("access") { onLogout = it },
             httpClientEngine = scopedMockEngine {
                 addHandler {
                     respond(
@@ -1721,7 +1719,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var refreshCalled = false
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory("access_old", "refresh") { onLogout = it },
+            authProvider = MatrixClientAuthProvider.classicInMemory("access_old", "refresh") { onLogout = it },
             httpClientEngine = scopedMockEngine(withDefaultResponse = false) {
                 addHandler { request ->
                     when (request.url.fullPath) {
@@ -1788,7 +1786,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var onLogout: LogoutInfo? = null
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory("access") { onLogout = it },
+            authProvider = MatrixClientAuthProvider.classicInMemory("access") { onLogout = it },
             httpClientEngine = scopedMockEngine {
                 addHandler {
                     respond(
@@ -1817,7 +1815,7 @@ class MatrixClientServerApiBaseClientTest : TrixnityBaseTest() {
         var requestCount = 0
         val cut = MatrixClientServerApiBaseClient(
             baseUrl = Url("https://matrix.host"),
-            authProvider = MatrixAuthProvider.classicInMemory("access", "refresh"),
+            authProvider = MatrixClientAuthProvider.classicInMemory("access", "refresh"),
             httpClientEngine = scopedMockEngine(false) {
                 addHandler { request ->
                     when (requestCount) {

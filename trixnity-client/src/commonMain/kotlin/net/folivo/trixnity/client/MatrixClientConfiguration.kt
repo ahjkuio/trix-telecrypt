@@ -12,7 +12,6 @@ import net.folivo.trixnity.core.MSC3814
 import net.folivo.trixnity.core.model.events.ClientEvent.RoomEvent
 import net.folivo.trixnity.core.model.events.m.room.Membership
 import net.folivo.trixnity.utils.RetryFlowDelayConfig
-import org.koin.core.module.Module
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -113,30 +112,6 @@ data class MatrixClientConfiguration(
      * Configure the underlying [HttpClient].
      */
     var httpClientConfig: (HttpClientConfig<*>.() -> Unit)? = null,
-
-    /**
-     * Inject and override modules into Trixnity. You should always apply [createDefaultTrixnityModules] first.
-     *
-     * For example:
-     * ```kotlin
-     * modules = createDefaultTrixnityModules() + createCustomModule()
-     * ```
-     */
-    @Deprecated("replace with modulesFactories")
-    var modules: List<Module>? = null,
-
-    /**
-     * Inject and override modules into Trixnity. You should always apply [createDefaultTrixnityModules] first.
-     *
-     * Be aware to always create new modules because a module stores your class instances and therefore is reused, which we don't want!
-     *
-     * For example:
-     * ```kotlin
-     * modulesFactory = { createDefaultTrixnityModules() + createCustomModule() }
-     * ```
-     */
-    @Deprecated("replace with modulesFactories")
-    var modulesFactory: (() -> List<Module>)? = null,
 
     /**
      * Inject and override modules into Trixnity. By default, this is [createDefaultTrixnityModules].

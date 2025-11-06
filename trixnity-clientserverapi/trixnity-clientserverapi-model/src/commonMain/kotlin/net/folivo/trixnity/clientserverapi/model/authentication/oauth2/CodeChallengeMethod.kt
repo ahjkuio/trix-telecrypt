@@ -1,4 +1,4 @@
-package net.folivo.trixnity.clientserverapi.model.authentication
+package net.folivo.trixnity.clientserverapi.model.authentication.oauth2
 
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -8,6 +8,13 @@ import kotlinx.serialization.descriptors.SerialKind
 import kotlinx.serialization.descriptors.buildSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+
+
+@Serializable(with = CodeChallengeMethodSerializer::class)
+sealed class CodeChallengeMethod(val value: String) {
+    object S256 : CodeChallengeMethod("S256")
+    class Unknown(value: String) : CodeChallengeMethod(value)
+}
 
 object CodeChallengeMethodSerializer : KSerializer<CodeChallengeMethod> {
     @OptIn(InternalSerializationApi::class)
@@ -20,11 +27,4 @@ object CodeChallengeMethodSerializer : KSerializer<CodeChallengeMethod> {
         }
 
     override fun serialize(encoder: Encoder, value: CodeChallengeMethod) = encoder.encodeString(value.value)
-}
-
-
-@Serializable(with = CodeChallengeMethodSerializer::class)
-sealed class CodeChallengeMethod(val value: String) {
-    object S256 : CodeChallengeMethod("S256")
-    class Unknown(value: String) : CodeChallengeMethod(value)
 }

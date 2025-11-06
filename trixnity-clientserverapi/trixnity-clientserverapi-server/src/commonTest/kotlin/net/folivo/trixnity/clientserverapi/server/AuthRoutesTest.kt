@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import net.folivo.trixnity.api.server.matrixApiServer
 import net.folivo.trixnity.clientserverapi.model.authentication.*
 import net.folivo.trixnity.clientserverapi.model.authentication.ThirdPartyIdentifier.Medium
+import net.folivo.trixnity.clientserverapi.model.authentication.oauth2.ServerMetadata
 import net.folivo.trixnity.clientserverapi.model.uia.RequestWithUIA
 import net.folivo.trixnity.clientserverapi.model.uia.ResponseWithUIA
 import net.folivo.trixnity.core.MSC4191
@@ -95,7 +96,7 @@ class AuthRoutesTest : TrixnityBaseTest() {
     @OptIn(MSC4191::class)
     fun shouldGetOAuth2Metadata() = testApplication {
         initCut()
-        val serverMetadata = OAuth2ServerMetadata(
+        val serverMetadata = ServerMetadata(
             issuer = Url("https://auth.matrix.host"),
             authorizationEndpoint = Url("https://matrix.host/_oauth2/authorize"),
             registrationEndpoint = Url("https://matrix.host/_oauth2/registration"),
@@ -103,8 +104,8 @@ class AuthRoutesTest : TrixnityBaseTest() {
             tokenEndpoint = Url("https://matrix.host/_oauth2/token"),
             codeChallengeMethodsSupported = listOf(CodeChallengeMethod.S256),
             responseTypesSupported = listOf(ResponseType.Code),
-            responseModesSupported = listOf(OAuth2ServerMetadata.ResponseMode.Query),
-            promptValuesSupported = listOf(OAuth2ServerMetadata.PromptValue.Consent),
+            responseModesSupported = listOf(ServerMetadata.ResponseMode.Query),
+            promptValuesSupported = listOf(ServerMetadata.PromptValue.Consent),
             grantTypesSupported = listOf(GrantType.RefreshToken, GrantType.AuthorizationCode)
         )
 

@@ -25,7 +25,10 @@ import net.folivo.trixnity.client.store.createStoreModule
 import net.folivo.trixnity.client.user.*
 import net.folivo.trixnity.client.verification.VerificationService
 import net.folivo.trixnity.client.verification.createVerificationModule
+import net.folivo.trixnity.clientserverapi.client.ClassicMatrixClientAuthProviderFactory
+import net.folivo.trixnity.clientserverapi.client.MatrixClientAuthProviderFactory
 import net.folivo.trixnity.clientserverapi.client.SyncApiClient
+import net.folivo.trixnity.clientserverapi.client.oauth2.OAuth2MatrixClientAuthProviderFactory
 import net.folivo.trixnity.core.EventHandler
 import net.folivo.trixnity.core.model.EventId
 import net.folivo.trixnity.core.model.RoomId
@@ -72,6 +75,11 @@ fun createDefaultMatrixJsonModule() = module {
     }
 }
 
+fun createDefaultMatrixAuthProviderFactoriesModule() = module {
+    single<MatrixClientAuthProviderFactory>(named<ClassicMatrixClientAuthProviderFactory>()) { ClassicMatrixClientAuthProviderFactory() }
+    single<MatrixClientAuthProviderFactory>(named<OAuth2MatrixClientAuthProviderFactory>()) { OAuth2MatrixClientAuthProviderFactory() }
+}
+
 @Deprecated("replace with createTrixnityDefaultModuleFactories")
 fun createDefaultTrixnityModules(): List<Module> = listOf(
     createMatrixClientStartedModule(),
@@ -80,6 +88,7 @@ fun createDefaultTrixnityModules(): List<Module> = listOf(
     createDefaultEventContentSerializerMappingsModule(),
     createDefaultOutboxMessageMediaUploaderMappingsModule(),
     createDefaultMatrixJsonModule(),
+    createDefaultMatrixAuthProviderFactoriesModule(),
     createStoreModule(),
     createRoomModule(),
     createUserModule(),
@@ -97,6 +106,7 @@ fun createTrixnityDefaultModuleFactories(): List<ModuleFactory> = listOf(
     ::createDefaultEventContentSerializerMappingsModule,
     ::createDefaultOutboxMessageMediaUploaderMappingsModule,
     ::createDefaultMatrixJsonModule,
+    ::createDefaultMatrixAuthProviderFactoriesModule,
     ::createStoreModule,
     ::createRoomModule,
     ::createUserModule,
@@ -123,6 +133,7 @@ fun createTrixnityBotModuleFactories(): List<ModuleFactory> = listOf(
     ::createDefaultEventContentSerializerMappingsModule,
     ::createDefaultOutboxMessageMediaUploaderMappingsModule,
     ::createDefaultMatrixJsonModule,
+    ::createDefaultMatrixAuthProviderFactoriesModule,
     ::createStoreModule,
     ::createKeyModule,
     ::createCryptoModule,
