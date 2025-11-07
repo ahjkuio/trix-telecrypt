@@ -130,18 +130,19 @@ internal open class ObservableCache<K : Any, V, S : ObservableCacheStore<K, V>>(
 
     fun get(key: K): Flow<V?> = flow {
         val cacheEntry =
-            values.getOrPut(key) {
-                log.trace { "$name (get): no cache hit for key $key" }
-                MutableStateFlow(CacheValue.Init())
-            }.also {
-                it.get { store.get(key) }
+            withContext(NonCancellable) {
+                values.getOrPut(key) {
+                    log.trace { "$name (get): no cache hit for key $key" }
+                    MutableStateFlow(CacheValue.Init())
+                }
             }
+        cacheEntry.get { store.get(key) }
         emitAll(cacheEntry.filterIsInstance<CacheValue.Value<V?>>().map { it.value })
     }
 
     private suspend inline fun <V> MutableStateFlow<CacheValue<V?>>.get(
         noinline get: (suspend () -> V?),
-    ): V? {
+    ) {
         while (true) {
             val oldRawValue = value
             val oldValue = when (oldRawValue) {
@@ -150,7 +151,7 @@ internal open class ObservableCache<K : Any, V, S : ObservableCacheStore<K, V>>(
             }
             val newRawValue = CacheValue.Value(oldValue)
             if (compareAndSet(oldRawValue, newRawValue)) {
-                return oldValue
+                return
             }
         }
     }
@@ -172,15 +173,16 @@ internal open class ObservableCache<K : Any, V, S : ObservableCacheStore<K, V>>(
                 && values.getIndexSubscriptionCount(key) == 0
             ) {
                 log.trace { "$name (set): skipped cache and persist directly because there is no cache entry or subscriber for key $key" }
-                values.skipPut(key)
                 persist(value)
+                values.skipPut(key)
 
                 cacheTransaction.onCommitActions.write {
                     add {
                         val cacheEntry = values.get(key)
-                        if (cacheEntry != null) {
-                            log.trace { "$name (set): skipped cache but found a cache entry and therefore filling it for key $key" }
-                            cacheEntry.set(key, value, cacheTransaction, null, forceCacheOnly = true)
+                        if (cacheEntry != null || values.getIndexSubscriptionCount(key) > 0) {
+                            log.trace { "$name (set): skipped cache but found a cache entry or subscriber and therefore filling it for key $key" }
+                            (cacheEntry ?: values.getOrPut(key) { MutableStateFlow(CacheValue.Init()) })
+                                .set(key, value, cacheTransaction, null, forceCacheOnly = true)
                                 ?.also { (oldValue, newValue) ->
                                     possiblyRemoveFromCache(oldValue, newValue, key)
                                 }
@@ -335,7 +337,7 @@ internal class RemoverJobExecutingIndex<K : Any, V>(
                                     || cacheValues.getIndexSubscriptionCount(key) == 0
                             )
                 }
-                // This is needed, because using Map.Entry from a mutable map is not safe to use.
+                // This is needed because, using Map.Entry from a mutable map is not safe to use.
                 partition.first.map { it.key to it.value } to partition.second.map { it.key }
             }
             coroutineScope {

@@ -29,10 +29,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fixed cache did not persist values when there were no cache entry but subscribers for an index (very rare case)
 - Add testClock for determinism to fix flaky tests
 
 ### Security
+
+## 4.22.7
+
+### Fixed
+
+- Fixed cache timing issues (full or mapping cache)
+- Fixed cache cancellation issues (full or mapping cache)
+
+## 4.22.6
+
+### Fixed
+
+- Fixed cache did invalidate entry, because subscriptions were increased too late (full or mapping cache)
+
+## 4.22.5
+
+### Added
+
+### Changed
+
+- Bump versions
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+- Fixed cache did not persist values when there were no cache entry but subscribers for an index (very rare case)
+- Fix dokka documentation generation
+- retryFlow now correctly retries on catching a Throwable
 
 ## 4.22.4
 
